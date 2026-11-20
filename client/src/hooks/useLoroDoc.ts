@@ -13,8 +13,8 @@ import {
   resolveTargetInfo,
   type UndoRedoTargetInfo,
 } from '../loro/undo-manager';
-import { loadSnapshot, saveSnapshot, createAutoSave, loadUserColorIndex, saveUserColorIndex } from '../loro/local-storage';
-import { initSyncClient, sendUpdate, getSocketId, login, type ConnectionState } from '../loro/sync-client';
+import { loadSnapshot, createAutoSave, loadUserColorIndex, saveUserColorIndex } from '../loro/local-storage';
+import { initSyncClient, getSocketId, login, type ConnectionState } from '../loro/sync-client';
 import type { StreamNodeWithIndex } from '../types';
 
 const getDocIdFromHash = () => {
@@ -64,12 +64,13 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
     return allNodes;
   }, []);
 
+  // ブラウザ内への保存を予約する。サーバーへの送信は sync-client の
+  // subscribeLocalUpdates が自分の変更ごとに差分を送るので、ここでは行わない。
   const triggerSave = useCallback(() => {
     if (!docRef.current) return;
-    const snapshot = docRef.current.export({ mode: 'snapshot' });
-    autoSaveRef.current?.(snapshot);
-    sendUpdate(docRef.current, docId);
-  }, [docId]);
+    const doc = docRef.current;
+    autoSaveRef.current?.(() => (doc.isDetached() ? null : doc.export({ mode: 'snapshot' })));
+  }, []);
 
   useEffect(() => {
     // 1. Create LoroDoc

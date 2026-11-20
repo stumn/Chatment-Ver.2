@@ -69,10 +69,13 @@ export function loadUserColorIndex(userName: string): number | null {
 export function createAutoSave(docId: string, delayMs = 500) {
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  return (binaryData: Uint8Array) => {
+  // 文書全体の書き出しは重いので、待ち時間が終わって実際に保存する直前に1回だけ行う
+  return (getBinaryData: () => Uint8Array | null) => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      saveSnapshot(docId, binaryData);
+      timer = null;
+      const binaryData = getBinaryData();
+      if (binaryData) saveSnapshot(docId, binaryData);
     }, delayMs);
   };
 }

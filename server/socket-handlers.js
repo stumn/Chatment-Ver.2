@@ -75,8 +75,9 @@ function registerSocketHandlers(io, helpers) {
         if (existingForColor) {
           assignedColorIndex = existingForColor.colorIndex;
         } else if (assignedColorIndex === undefined || assignedColorIndex === null || assignedColorIndex < 0) {
-          const allUsers = await User.find({}).select('colorIndex');
-          const maxIndex = allUsers.reduce((max, u) => u.colorIndex > max ? u.colorIndex : max, -1);
+          // 全ユーザーを読み込まず、色番号が最大の1人だけを取り出す（結果は以前と同じ）
+          const maxUser = await User.findOne({}).sort({ colorIndex: -1 }).select('colorIndex');
+          const maxIndex = typeof maxUser?.colorIndex === 'number' ? maxUser.colorIndex : -1;
           assignedColorIndex = maxIndex + 1;
         }
         socket.colorIndex = assignedColorIndex;
@@ -160,7 +161,8 @@ function registerSocketHandlers(io, helpers) {
           docId
         );
 
-        const snapshot = await getSnapshot(docId);
+        // ルームの存在を確認済みなので、新しい文書なら初期ブロックもすぐ保存する
+        const snapshot = await getSnapshot(docId, { persistNew: true });
         socket.emit('sync-snapshot', snapshot);
 
         if (socket.userName) {

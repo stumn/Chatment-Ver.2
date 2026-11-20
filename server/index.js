@@ -5,7 +5,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const { connectDB, User, Room, SystemLog, UserActionLog, DocumentSnapshot } = require('./db');
-const { getSnapshot, applyUpdate, getOrCreateDoc } = require('./snapshot-manager');
+const { getSnapshot, applyUpdate, getOrCreateDoc, flushAllSaves, startIdleUnload } = require('./snapshot-manager');
 const { registerIntegrationRoutes } = require('./integration');
 
 const app = express();
@@ -227,9 +227,28 @@ async function start() {
   await connectDB();
   await migrateLegacyRooms();
   await saveSystemLog('info', 'server-start');
+  // 接続中の人がいない文書は、しばらく使われなければメモリから外す
+  startIdleUnload((docId) => (io.sockets.adapter.rooms.get(docId)?.size || 0) > 0);
   server.listen(PORT, () => {
     console.log(`[Server] Chatment server running on port ${PORT}`);
   });
 }
+
+// 保存は1秒ごとにまとめて行うため、終了の合図を受けたら残りを保存してから終わる
+let isShuttingDown = false;
+async function shutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Server] ${signal} received. Saving pending snapshots...`);
+  try {
+    await flushAllSaves();
+    console.log('[Server] All snapshots saved.');
+  } catch (err) {
+    console.error('[Server] Failed to save snapshots on shutdown:', err.message);
+  }
+  process.exit(0);
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 start();
