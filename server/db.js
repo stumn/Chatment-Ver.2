@@ -37,6 +37,7 @@ const roomSchema = new mongoose.Schema({
   title: { type: String, default: '' },        // ルームのタイトル
   status: { type: String, enum: ['open', 'closed', 'hidden'], default: 'open', index: true },
   expectedParticipants: { type: Number, default: 50 }, // 想定参加者数 (目安: 既存ルーム既定値50)
+  summaryPublic: { type: Boolean, default: false }, // 参加者にサマリー画面を見せるか（初期値: 見せない）
   userIds: [{ type: String }],
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },

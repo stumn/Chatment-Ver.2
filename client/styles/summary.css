@@ -1,0 +1,228 @@
+/* ─── サマリー画面 ─── */
+
+/*
+ * グラフの色（検証ツールで、色覚の多様性・明るさの帯を確認済み）
+ * チャット側＝橙系、半々＝緑、ドキュメント側＝青系
+ */
+.summary-page {
+  --sum-chat-only: #c2410c;
+  --sum-chat-more: #f5a06a;
+  --sum-half: #1f7a3a;
+  --sum-doc-more: #7fb2f5;
+  --sum-doc-only: #1d4ed8;
+  --sum-series-chat: #e8793a;
+  --sum-series-doc: #3b82f6;
+}
+
+[data-theme="dark"] .summary-page {
+  --sum-chat-only: #e6773c;
+  --sum-chat-more: #9c4a24;
+  --sum-half: #3aa856;
+  --sum-doc-more: #3563c4;
+  --sum-doc-only: #6c9eee;
+  --sum-series-chat: #e0713a;
+  --sum-series-doc: #5b8fe8;
+}
+
+.summary-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  box-sizing: border-box;
+  padding: var(--space-2xl) var(--space-lg);
+}
+
+.summary-container {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.summary-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.summary-eyebrow {
+  margin: 0 0 4px;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.summary-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+}
+
+.summary-lead {
+  margin: 6px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.summary-refresh {
+  border: 1px solid var(--border-medium);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.summary-refresh:disabled { opacity: 0.6; cursor: default; }
+
+/* 期間の選択 */
+.summary-filter {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  background: var(--bg-tertiary);
+  border-radius: var(--radius-md);
+  align-self: flex-start;
+  max-width: 100%;
+}
+.summary-filter button {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.summary-filter button.is-active {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+.summary-filter__date { color: var(--text-secondary); font-weight: 400; }
+
+.summary-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  transition: opacity var(--transition-base);
+}
+.summary-sections.is-loading { opacity: 0.55; }
+
+.summary-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-xl);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+.summary-card h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+.summary-card__sub {
+  margin: 4px 0 var(--space-lg);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.summary-notes {
+  margin: var(--space-lg) 0 0;
+  padding-left: 1.2em;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.summary-footer {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.summary-message {
+  margin-top: 15vh;
+  text-align: center;
+}
+.summary-message h1 { font-size: var(--font-size-lg); }
+.summary-message p { color: var(--text-secondary); }
+
+/* ─── 縦棒グラフ ─── */
+.bar-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+.bar-chart__legend li { display: flex; align-items: center; gap: 6px; }
+
+.bar-chart__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.bar-chart__plot {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  /* 幅を測る前の仮の大きさで、親を押し広げないように */
+  overflow: hidden;
+}
+.bar-chart__plot svg { display: block; overflow: visible; }
+
+.bar-chart__grid { stroke: var(--border-subtle); stroke-width: 1; }
+.bar-chart__baseline { stroke: var(--border-medium); stroke-width: 1; }
+.bar-chart__tick,
+.bar-chart__unit { fill: var(--text-secondary); font-size: 11px; }
+.bar-chart__label { fill: var(--text-primary); font-size: 12px; }
+.bar-chart__value { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+
+.bar-chart__hit { fill: transparent; cursor: default; outline: none; }
+.bar-chart__hit.is-hover { fill: var(--text-primary); fill-opacity: 0.05; }
+.bar-chart__hit:focus-visible { stroke: var(--border-focus); stroke-width: 2; }
+
+.bar-chart__tooltip {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: 6px 10px;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  z-index: 2;
+}
+.bar-chart__tooltip-title { font-weight: 600; margin-bottom: 2px; }
+.bar-chart__tooltip-row { display: flex; align-items: center; gap: 6px; }
+.bar-chart__tooltip-row strong { margin-left: auto; padding-left: 8px; }
+
+.bar-chart__table { margin-top: var(--space-md); font-size: var(--font-size-sm); }
+.bar-chart__table summary { cursor: pointer; color: var(--text-secondary); }
+.bar-chart__table table { margin-top: 8px; border-collapse: collapse; }
+.bar-chart__table th,
+.bar-chart__table td { border-bottom: 1px solid var(--border-subtle); padding: 4px 12px 4px 0; text-align: left; }
+.bar-chart__table td { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* スマホ幅 */
+@media (max-width: 480px) {
+  .summary-page { padding: var(--space-lg) 16px; }
+  .summary-card { padding: var(--space-lg); }
+}

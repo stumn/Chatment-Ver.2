@@ -129,6 +129,20 @@ export function emitRatioChange(ratio: number): void {
   }
 }
 
+/** 端末の種類をサーバーに伝える（比率の記録 ratio-state に付く） */
+export function emitClientDevice(device: 'desktop' | 'mobile'): void {
+  if (socket && socket.connected) {
+    socket.emit('client-device', device);
+  }
+}
+
+/** スマホ版で表示中のタブをサーバーに伝える（比率の記録 ratio-state になる） */
+export function emitMobilePanel(panel: 'chat' | 'doc'): void {
+  if (socket && socket.connected) {
+    socket.emit('mobile-panel', panel);
+  }
+}
+
 /** ユーザー操作ログ（ビフォアアフター付き）の型 */
 export interface UserActionPayload {
   type: string;

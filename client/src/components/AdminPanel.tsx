@@ -10,6 +10,7 @@ interface Room {
   title: string;
   status: 'open' | 'closed' | 'hidden';
   expectedParticipants?: number;
+  summaryPublic?: boolean;
   userIds: string[];
   createdAt: string;
   updatedAt: string;
@@ -104,6 +105,22 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  // 参加者にサマリーを見せるかの切り替え（初期値はオフ）
+  const handleToggleSummary = async (roomId: string, summaryPublic: boolean) => {
+    try {
+      const res = await fetch(`/api/rooms/${roomId}/summary-visibility`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ summaryPublic }),
+      });
+      if (!res.ok) throw new Error('サマリーの公開設定の更新に失敗しました。');
+      const updated = await res.json();
+      setRooms(prev => prev.map(r => r.docId === roomId ? updated : r));
+    } catch (err: any) {
+      alert(err.message || 'エラーが発生しました。');
+    }
+  };
+
   const openRooms = rooms.filter(r => r.status === 'open');
   const closedRooms = rooms.filter(r => r.status === 'closed');
   const hiddenRooms = rooms.filter(r => r.status === 'hidden');
@@ -168,8 +185,28 @@ export const AdminPanel: React.FC = () => {
             </svg>
             持ち出す
           </button>
+          <a
+            className="btn-action"
+            href={`/?view=summary&admin=true#${room.docId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="サマリーを新しいタブで開く（管理者として）"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+            </svg>
+            サマリー
+          </a>
           {actions}
         </div>
+        <label className="summary-public-toggle" title="オンにすると、参加者のヘッダーにサマリーのボタンが出て、参加者も見られるようになります">
+          <input
+            type="checkbox"
+            checked={!!room.summaryPublic}
+            onChange={(e) => handleToggleSummary(room.docId, e.target.checked)}
+          />
+          サマリーを参加者に公開
+        </label>
       </td>
     </tr>
   );

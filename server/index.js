@@ -7,6 +7,7 @@ const cors = require('cors');
 const { connectDB, User, Room, SystemLog, UserActionLog, DocumentSnapshot } = require('./db');
 const { getSnapshot, applyUpdate, getOrCreateDoc, flushAllSaves, startIdleUnload } = require('./snapshot-manager');
 const { registerIntegrationRoutes } = require('./integration');
+const { getRoomSummary } = require('./summary');
 
 const app = express();
 const server = http.createServer(app);
@@ -29,9 +30,11 @@ async function saveSystemLog(level, event, details = {}, roomId = null, docId = 
   }
 }
 
-async function saveUserActionLog({ docId, roomId, type, author, userAttribute = '', userAgeGroup = '', targetId, contentPreview, actionDetails, before = null, after = null }) {
+async function saveUserActionLog({ docId, roomId, type, author, userAttribute = '', userAgeGroup = '', targetId, contentPreview, actionDetails, before = null, after = null, timestamp }) {
   try {
     const log = new UserActionLog({
+      // timestamp を渡さなければ、これまでどおり保存した時刻になる
+      ...(timestamp ? { timestamp } : {}),
       docId,
       roomId,
       type,
@@ -135,6 +138,53 @@ app.post('/api/rooms/:roomId/status', async (req, res) => {
     res.json(room);
   } catch (err) {
     console.error('[API] POST room status error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 参加者にサマリーを見せるかの切り替え（管理画面から）
+app.post('/api/rooms/:roomId/summary-visibility', async (req, res) => {
+  try {
+    const summaryPublic = req.body?.summaryPublic;
+    if (typeof summaryPublic !== 'boolean') {
+      return res.status(400).json({ error: 'summaryPublic must be boolean' });
+    }
+    const room = await Room.findOneAndUpdate(
+      { docId: req.params.roomId },
+      { summaryPublic },
+      { new: true }
+    );
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    await saveSystemLog('info', 'room-summary-visibility-changed', { summaryPublic }, room._id.toString(), req.params.roomId);
+    res.json(room);
+  } catch (err) {
+    console.error('[API] POST summary visibility error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ルームのサマリー（集計した人数・件数だけを返す。名前は返さない）
+// ?day=YYYY-MM-DD（日本時間の1日） または ?day=all（全期間）
+// ?admin=true のときは公開設定やルームの状態にかかわらず見られる
+app.get('/api/rooms/:roomId/summary', async (req, res) => {
+  try {
+    const room = await Room.findOne({ docId: req.params.roomId });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+
+    const isAdmin = req.query.admin === 'true';
+    if (!isAdmin && (room.status !== 'open' || !room.summaryPublic)) {
+      return res.status(403).json({ error: 'このルームのサマリーは公開されていません。' });
+    }
+
+    const day = typeof req.query.day === 'string' ? req.query.day : 'all';
+    if (day !== 'all' && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      return res.status(400).json({ error: 'day は all または YYYY-MM-DD で指定してください。' });
+    }
+
+    const summary = await getRoomSummary({ UserActionLog, SystemLog }, room.docId, day);
+    res.json({ title: room.title || '', status: room.status, summaryPublic: !!room.summaryPublic, ...summary });
+  } catch (err) {
+    console.error('[API] GET summary error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });

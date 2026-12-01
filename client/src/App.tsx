@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import type { EmphasisLevel, AuthorInfo } from './types';
 import { useLoroDoc } from './hooks/useLoroDoc';
-import { emitRatioChange, emitUserAction } from './loro/sync-client';
+import { emitRatioChange, emitUserAction, emitClientDevice, emitMobilePanel } from './loro/sync-client';
 import { useOverflow } from './hooks/useOverflow';
 import { useSplitView } from './hooks/useSplitView';
 import { useDragDrop } from './hooks/useDragDrop';
@@ -16,12 +16,21 @@ import { ExportDialog } from './components/ExportDialog';
 import { ThemeCustomizationMenu } from './components/ThemeCustomizationMenu';
 
 import { AdminPanel } from './components/AdminPanel';
+import { SummaryPage } from './components/SummaryPage';
 import { CautiousConfirmProvider } from './components/CautiousConfirmModal';
 import { POST_MENU_CONFIG } from './config/postMenuConfig';
 import { RoomProvider } from './contexts/RoomContext';
 import { makeUserId } from './utils/authorMatch';
 
-export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false }) => {
+export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false }) => {
+  // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
+  const canOpenSummary = summaryPublic || isAdmin;
+  const openSummary = useCallback(() => {
+    emitUserAction({ type: 'summary-open', actionDetails: 'サマリーを表示' });
+    const params = new URLSearchParams({ view: 'summary' });
+    if (isAdmin) params.set('admin', 'true');
+    window.open(`/?${params}#${docId}`, '_blank', 'noopener');
+  }, [docId, isAdmin]);
   const [realName, setRealName] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem('chatment-real-name') || null;
@@ -271,15 +280,29 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     latestRatio.current = ratio;
   }, [ratio]);
 
-  // 初回接続時に現在の比率を同期
+  // 初回接続時（と、スマホ⇔PC表示が切り替わったとき）に、端末の種類と現在の比率を同期
+  // 端末の種類を先に送るのは、サーバーが比率の記録に端末の種類を付けるため
+  // スマホ表示（仕切りを使わない画面）では、仕切りの比率は送らない
   useEffect(() => {
     if (connectionState === 'connected') {
-      emitRatioChange(ratio);
-      lastSentRatio.current = ratio;
+      emitClientDevice(isMobileLayout ? 'mobile' : 'desktop');
+      if (!isMobileLayout) {
+        emitRatioChange(latestRatio.current);
+        lastSentRatio.current = latestRatio.current;
+      }
     }
-  }, [connectionState]);
+  }, [connectionState, isMobileLayout]);
+
+  // スマホ版：表示中のタブ（チャット／ドキュメント）を送り、記録してもらう
+  useEffect(() => {
+    if (connectionState === 'connected' && isMobileLayout) {
+      emitMobilePanel(mobilePanel);
+    }
+  }, [connectionState, isMobileLayout, mobilePanel]);
 
   useEffect(() => {
+    // スマホ表示では仕切りを使わないので、比率を送らない
+    if (isMobileLayout) return;
     if (ratio === lastSentRatio.current) return;
 
     if (isDragging) {
@@ -300,7 +323,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
       emitRatioChange(ratio);
       lastSentRatio.current = ratio;
     }
-  }, [ratio, isDragging]);
+  }, [ratio, isDragging, isMobileLayout]);
 
   // Clean up timers on unmount
   useEffect(() => {
@@ -357,11 +380,23 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     }
 
     let delay = 0;
+    // ジャンプで仕切りが自動で動いたときも、比率の変化として記録する
+    const logJumpRatio = (nextRatio: number) => {
+      emitUserAction({
+        type: 'ratio-change',
+        before: { ratio },
+        after: { ratio: nextRatio },
+        actionDetails: `ジャンプによりスプリット比率を ${Math.round(nextRatio * 100)}% に変更しました`,
+      });
+      lastLoggedRatio.current = nextRatio;
+    };
     if (targetPanel === 'doc' && ratio < 0.2) {
       setRatio(0.4); // slightly leaning left so doc is visible
+      logJumpRatio(0.4);
       delay = 150;
     } else if (targetPanel === 'chat' && ratio > 0.8) {
       setRatio(0.5);
+      logJumpRatio(0.5);
       delay = 150;
     }
 
@@ -737,6 +772,14 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 </svg>
                 <span className="btn-label-text">ガイド</span>
               </button>
+              {canOpenSummary && (
+                <button className="guide-toggle-btn" onClick={openSummary} title="ルームのサマリーを新しいタブで開く">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+                  </svg>
+                  <span className="btn-label-text">サマリー</span>
+                </button>
+              )}
               <button
                 className="guide-toggle-btn"
                 onClick={() => setIsExportOpen(true)}
@@ -808,6 +851,18 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                     <line x1="12" y1="8" x2="12.01" y2="8" />
                   </svg>
                 </button>
+                {canOpenSummary && (
+                  <button
+                    className="mobile-header-action"
+                    onClick={openSummary}
+                    title="ルームのサマリーを開く"
+                    aria-label="ルームのサマリーを開く"
+                  >
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+                    </svg>
+                  </button>
+                )}
                 <button
                   className="mobile-header-action"
                   onClick={() => setIsExportOpen(true)}
@@ -969,6 +1024,14 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
             myColorIndex={myColorIndex}
             onSelectRatio={(newRatio) => {
               console.log("[App] onSelectRatio called with newRatio:", newRatio);
+              // テロメア（仕切りの丸）のクリックで動かしたことを記録する
+              emitUserAction({
+                type: 'telomere-click',
+                before: { ratio },
+                after: { ratio: newRatio },
+                actionDetails: `仕切りの丸をクリックしてスプリット比率を ${Math.round(newRatio * 100)}% に変更しました`,
+              });
+              lastLoggedRatio.current = newRatio;
               setRatio(newRatio);
             }}
           />}
@@ -1002,6 +1065,7 @@ export const App: React.FC = () => {
     isAdmin: boolean;
     title: string;
     expectedParticipants?: number;
+    summaryPublic?: boolean;
   }>({
     loading: true,
     error: null,
@@ -1039,6 +1103,7 @@ export const App: React.FC = () => {
         isAdmin: isAdminParam,
         title: room.title || 'Chatment',
         expectedParticipants: room.expectedParticipants || 50,
+        summaryPublic: !!room.summaryPublic,
       });
     } catch (err: any) {
       setRoomState({
@@ -1061,8 +1126,11 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
 
+  // サマリー画面（/?view=summary#<docId>）。見てよいかはサーバーのAPIが判断する
+  const isSummaryView = new URLSearchParams(window.location.search).get('view') === 'summary';
+
   useEffect(() => {
-    if (isAdminPanel) return;
+    if (isAdminPanel || isSummaryView) return;
     const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
     if (!hash) {
       // ハッシュが空＝ルームIDなし → エラー
@@ -1070,10 +1138,16 @@ export const App: React.FC = () => {
       return;
     }
     verifyRoom(hash);
-  }, [isAdminPanel, verifyRoom, window.location.hash, window.location.search]);
+  }, [isAdminPanel, isSummaryView, verifyRoom, window.location.hash, window.location.search]);
 
   if (isAdminPanel) {
     return <AdminPanel />;
+  }
+
+  if (isSummaryView) {
+    const summaryDocId = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+    const isAdminParam = new URLSearchParams(window.location.search).get('admin') === 'true';
+    return <SummaryPage key={summaryDocId} docId={summaryDocId} isAdmin={isAdminParam} />;
   }
 
   if (roomState.loading) {
@@ -1105,6 +1179,7 @@ export const App: React.FC = () => {
             roomTitle={roomState.title}
             expectedParticipants={roomState.expectedParticipants}
             mobileMode={new URLSearchParams(window.location.search).get('mobile') === 'true'}
+            summaryPublic={roomState.summaryPublic}
           />
         </RoomProvider>
       </CautiousConfirmProvider>
