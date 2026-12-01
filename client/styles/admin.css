@@ -1,7 +1,12 @@
 /* ─── Admin Panel Custom Styles ─── */
 
 .admin-layout {
-  min-height: 100vh;
+  /*
+   * html / body / #root は overflow: hidden（ルーム画面用）なので、
+   * min-height だと中身に合わせて伸びて、はみ出した分が隠れてスクロールできない。
+   * 高さを画面に固定し、この枠の中でスクロールさせる。
+   */
+  height: 100%;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-family);
@@ -294,4 +299,23 @@
   background: #10b981;
   color: white;
   border-color: #10b981;
+}
+
+/* サマリーへのリンク（a 要素をボタンと同じ見た目にする） */
+a.btn-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+
+/* サマリーを参加者に公開する切り替え */
+.summary-public-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
 }

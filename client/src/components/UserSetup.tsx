@@ -116,6 +116,7 @@ export const UserSetup: React.FC<UserSetupProps> = ({ docId, onComplete }) => {
   };
 
   const handleChooseAnotherName = () => {
+    setIsCheckingName(false);
     setShowNameConfirmation(false);
     setNameError('その名前はこのルームで使われています。別の名前を入力してください。');
     requestAnimationFrame(() => {

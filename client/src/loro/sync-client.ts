@@ -1,5 +1,5 @@
 import { io, Socket } from 'socket.io-client';
-import type { LoroDoc } from 'loro-crdt';
+import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 interface SyncClientOptions {
@@ -37,14 +37,37 @@ export function initSyncClient(options: SyncClientOptions): () => void {
     socket!.emit('join-doc', { docId, isAdmin: !!options.isAdmin });
   });
 
+  // 自分の変更（commit）が起きるたびに、その差分だけを送る。
+  // 以前は毎回「全履歴」を送っていたため、文書が育つほど通信量とサーバー負荷が膨らんでいた。
+  // 未接続中の変更はここでは送れないが、再接続時の sync-snapshot 受信後にまとめて送り直す。
+  const unsubscribeLocalUpdates = doc.subscribeLocalUpdates((update) => {
+    if (!socket || !socket.connected) return;
+    if (doc.isDetached()) return;
+    socket.emit('send-update', { docId, update });
+  });
+
   socket.on('sync-snapshot', (snapshotData: ArrayBuffer) => {
+    const snapshot = new Uint8Array(snapshotData);
     try {
-      doc.import(new Uint8Array(snapshotData));
+      doc.import(snapshot);
       onRemoteUpdate();
       options.onSnapshotReceived?.();
       console.log('[Sync] Loaded server snapshot');
     } catch (err) {
       console.warn('[Sync] Failed to import server snapshot:', err);
+      return;
+    }
+
+    // サーバーがまだ持っていない変更（オフライン中の編集や、ブラウザに保存されていた分）だけを送る。
+    // スナップショットに含まれるバージョン情報 = サーバーが持っている範囲。
+    try {
+      const serverVersion = decodeImportBlobMeta(snapshot, false).partialEndVersionVector;
+      if (doc.oplogVersion().compare(serverVersion) !== 0) {
+        const missing = doc.export({ mode: 'update', from: serverVersion });
+        socket?.emit('send-update', { docId, update: missing });
+      }
+    } catch (err) {
+      console.warn('[Sync] Failed to send missing updates:', err);
     }
   });
 
@@ -81,26 +104,13 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   });
   // Cleanup function
   return () => {
+    unsubscribeLocalUpdates();
     if (socket) {
       socket.disconnect();
       socket = null;
     }
     currentDocId = null;
   };
-}
-
-/**
- * Send a local update to the server for broadcast.
- */
-export function sendUpdate(doc: LoroDoc, docId: string): void {
-  if (!socket || !socket.connected) return;
-
-  try {
-    const update = doc.export({ mode: 'update' });
-    socket.emit('send-update', { docId, update });
-  } catch (err) {
-    console.warn('[Sync] Failed to send update:', err);
-  }
 }
 
 /**
@@ -116,6 +126,20 @@ export function isConnected(): boolean {
 export function emitRatioChange(ratio: number): void {
   if (socket && socket.connected) {
     socket.emit('ratioChange', ratio);
+  }
+}
+
+/** 端末の種類をサーバーに伝える（比率の記録 ratio-state に付く） */
+export function emitClientDevice(device: 'desktop' | 'mobile'): void {
+  if (socket && socket.connected) {
+    socket.emit('client-device', device);
+  }
+}
+
+/** スマホ版で表示中のタブをサーバーに伝える（比率の記録 ratio-state になる） */
+export function emitMobilePanel(panel: 'chat' | 'doc'): void {
+  if (socket && socket.connected) {
+    socket.emit('mobile-panel', panel);
   }
 }
 

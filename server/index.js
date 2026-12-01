@@ -4,9 +4,14 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-const { connectDB, User, Room, SystemLog, UserActionLog, DocumentSnapshot } = require('./db');
-const { getSnapshot, applyUpdate, getOrCreateDoc } = require('./snapshot-manager');
+const { connectDB, User, Room, SystemLog, UserActionLog, DocumentSnapshot, SummarySnapshot } = require('./db');
+const { getSnapshot, applyUpdate, getOrCreateDoc, flushAllSaves, startIdleUnload } = require('./snapshot-manager');
 const { registerIntegrationRoutes } = require('./integration');
+const { getRoomSummary, getRoomTimeline, jstDayRange } = require('./summary');
+const { saveSnapshot, startAutoSnapshot } = require('./summary-snapshots');
+const { getLiveDistribution, listRatioDocIds } = require('./socket-handlers');
+// スナップショットの自動検知（サーバー起動時に始める）
+let autoSnapshot = null;
 
 const app = express();
 const server = http.createServer(app);
@@ -29,9 +34,11 @@ async function saveSystemLog(level, event, details = {}, roomId = null, docId = 
   }
 }
 
-async function saveUserActionLog({ docId, roomId, type, author, userAttribute = '', userAgeGroup = '', targetId, contentPreview, actionDetails, before = null, after = null }) {
+async function saveUserActionLog({ docId, roomId, type, author, userAttribute = '', userAgeGroup = '', targetId, contentPreview, actionDetails, before = null, after = null, timestamp }) {
   try {
     const log = new UserActionLog({
+      // timestamp を渡さなければ、これまでどおり保存した時刻になる
+      ...(timestamp ? { timestamp } : {}),
       docId,
       roomId,
       type,
@@ -139,6 +146,131 @@ app.post('/api/rooms/:roomId/status', async (req, res) => {
   }
 });
 
+// 参加者にサマリーを見せるかの切り替え（管理画面から）
+app.post('/api/rooms/:roomId/summary-visibility', async (req, res) => {
+  try {
+    const summaryPublic = req.body?.summaryPublic;
+    if (typeof summaryPublic !== 'boolean') {
+      return res.status(400).json({ error: 'summaryPublic must be boolean' });
+    }
+    const room = await Room.findOneAndUpdate(
+      { docId: req.params.roomId },
+      { summaryPublic },
+      { new: true }
+    );
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    await saveSystemLog('info', 'room-summary-visibility-changed', { summaryPublic }, room._id.toString(), req.params.roomId);
+    res.json(room);
+  } catch (err) {
+    console.error('[API] POST summary visibility error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ルームのサマリー（集計した人数・件数だけを返す。名前は返さない）
+// ?day=YYYY-MM-DD（日本時間の1日） または ?day=all（全期間）
+// ?admin=true のときは公開設定やルームの状態にかかわらず見られる
+app.get('/api/rooms/:roomId/summary', async (req, res) => {
+  try {
+    const room = await Room.findOne({ docId: req.params.roomId });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+
+    const isAdmin = req.query.admin === 'true';
+    if (!isAdmin && (room.status !== 'open' || !room.summaryPublic)) {
+      return res.status(403).json({ error: 'このルームのサマリーは公開されていません。' });
+    }
+
+    const day = typeof req.query.day === 'string' ? req.query.day : 'all';
+    if (day !== 'all' && !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      return res.status(400).json({ error: 'day は all または YYYY-MM-DD で指定してください。' });
+    }
+
+    const summary = await getRoomSummary({ UserActionLog, SystemLog }, room.docId, day);
+    res.json({ title: room.title || '', status: room.status, summaryPublic: !!room.summaryPublic, ...summary });
+  } catch (err) {
+    console.error('[API] GET summary error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** サマリーを見てよいか（見てよければ room、だめなら null を返し、応答も済ませる） */
+async function findRoomForSummary(req, res) {
+  const room = await Room.findOne({ docId: req.params.roomId });
+  if (!room) {
+    res.status(404).json({ error: 'Room not found' });
+    return null;
+  }
+  if (req.query.admin !== 'true' && (room.status !== 'open' || !room.summaryPublic)) {
+    res.status(403).json({ error: 'このルームのサマリーは公開されていません。' });
+    return null;
+  }
+  return room;
+}
+
+// 1日の時間の流れ（ヒートマップ・割合の推移）。?day=YYYY-MM-DD が必要
+// ?admin=true のときだけ、個人の推移（ログイン名つき）も返す
+app.get('/api/rooms/:roomId/summary/timeline', async (req, res) => {
+  try {
+    const room = await findRoomForSummary(req, res);
+    if (!room) return;
+    const day = typeof req.query.day === 'string' ? req.query.day : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      return res.status(400).json({ error: '時間の流れは、日（YYYY-MM-DD）を指定したときだけ見られます。' });
+    }
+    const timeline = await getRoomTimeline({ UserActionLog, SystemLog }, room.docId, day, {
+      includePeople: req.query.admin === 'true',
+    });
+    res.json(timeline);
+  } catch (err) {
+    console.error('[API] GET summary timeline error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// スナップショットの一覧（人数だけ）。?day=YYYY-MM-DD でその日だけ、all か省略で全部
+app.get('/api/rooms/:roomId/summary/snapshots', async (req, res) => {
+  try {
+    const room = await findRoomForSummary(req, res);
+    if (!room) return;
+    const day = typeof req.query.day === 'string' ? req.query.day : 'all';
+    const filter = { docId: room.docId };
+    if (day !== 'all') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: 'day は all または YYYY-MM-DD で指定してください。' });
+      const { from, to } = jstDayRange(day);
+      filter.createdAt = { $gte: new Date(from), $lt: new Date(to) };
+    }
+    const snapshots = await SummarySnapshot.find(filter, { __v: 0, docId: 0, roomId: 0 }).sort({ createdAt: 1 }).lean();
+    res.json({ snapshots });
+  } catch (err) {
+    console.error('[API] GET summary snapshots error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// スナップショットを手動で保存する（管理者だけ）。body: { note }
+app.post('/api/rooms/:roomId/summary/snapshots', async (req, res) => {
+  try {
+    if (req.query.admin !== 'true') return res.status(403).json({ error: '管理者だけが保存できます。' });
+    const room = await Room.findOne({ docId: req.params.roomId });
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    const live = getLiveDistribution(room.docId);
+    if (live.groups.reduce((a, b) => a + b, 0) === 0) {
+      return res.status(409).json({ error: '今、仕切りを使っている参加者がいないため、保存できません。' });
+    }
+    const snapshot = await saveSnapshot({ SummarySnapshot, Room }, {
+      docId: room.docId,
+      source: 'manual',
+      note: typeof req.body?.note === 'string' ? req.body.note : '',
+      live,
+    });
+    autoSnapshot?.resetBaseline(room.docId, live);
+    res.json(snapshot);
+  } catch (err) {
+    console.error('[API] POST summary snapshot error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/rooms/:roomId/export-log', async (req, res) => {
   try {
     const room = await Room.findOne({ docId: req.params.roomId });
@@ -227,9 +359,34 @@ async function start() {
   await connectDB();
   await migrateLegacyRooms();
   await saveSystemLog('info', 'server-start');
+  autoSnapshot = startAutoSnapshot({
+    SummarySnapshot,
+    Room,
+    getLive: getLiveDistribution,
+    listDocs: listRatioDocIds,
+  });
+  // 接続中の人がいない文書は、しばらく使われなければメモリから外す
+  startIdleUnload((docId) => (io.sockets.adapter.rooms.get(docId)?.size || 0) > 0);
   server.listen(PORT, () => {
     console.log(`[Server] Chatment server running on port ${PORT}`);
   });
 }
+
+// 保存は1秒ごとにまとめて行うため、終了の合図を受けたら残りを保存してから終わる
+let isShuttingDown = false;
+async function shutdown(signal) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  console.log(`[Server] ${signal} received. Saving pending snapshots...`);
+  try {
+    await flushAllSaves();
+    console.log('[Server] All snapshots saved.');
+  } catch (err) {
+    console.error('[Server] Failed to save snapshots on shutdown:', err.message);
+  }
+  process.exit(0);
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 start();

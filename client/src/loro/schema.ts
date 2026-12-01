@@ -3,8 +3,6 @@ import type { StreamNode, StreamNodeWithIndex, EmphasisLevel, AuthorInfo } from 
 import { emitUserAction } from './sync-client';
 import { isSameAuthor } from '../utils/authorMatch';
 
-let peerIdCounter = BigInt(Math.floor(Math.random() * 1000000));
-
 /** 空の AuthorInfo（空ブロック用） */
 export const EMPTY_AUTHOR: AuthorInfo = { displayName: '', realName: '', userId: '' };
 
@@ -12,11 +10,12 @@ export const EMPTY_AUTHOR: AuthorInfo = { displayName: '', realName: '', userId:
  * Create a new LoroDoc with a 'stream' LoroMovableList as the root container.
  */
 export function createDoc(peerId?: bigint): LoroDoc {
+  // ピアID（「誰の何番目の変更か」を区別する番号）は、指定がなければ Loro に任せる。
+  // Loro は 64bit の乱数を自動で割り当てるので、他の参加者と重なることは事実上ない。
+  // 小さい範囲の乱数を自前で付けると、重なった人の変更が黙って捨てられてしまう。
   const doc = new LoroDoc();
   if (peerId !== undefined) {
     doc.setPeerId(peerId);
-  } else {
-    doc.setPeerId(peerIdCounter++);
   }
   doc.getMovableList('stream');
   doc.commit();
