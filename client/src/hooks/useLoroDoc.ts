@@ -13,20 +13,37 @@ import {
   resolveTargetInfo,
   type UndoRedoTargetInfo,
 } from '../loro/undo-manager';
-import { loadSnapshot, createAutoSave, loadUserColorIndex, saveUserColorIndex } from '../loro/local-storage';
-import { initSyncClient, getSocketId, login, type ConnectionState } from '../loro/sync-client';
+import { loadSnapshot, createAutoSave } from '../loro/local-storage';
+import {
+  initSyncClient,
+  getSocketId,
+  login,
+  type ConnectionState,
+  type RoomStatus,
+  type RoomError,
+} from '../loro/sync-client';
 import type { StreamNodeWithIndex } from '../types';
 
-const getDocIdFromHash = () => {
-  const hash = window.location.hash.replace(/^#\/?/, '');
-  return hash || 'default';
-};
-export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boolean) {
+export function useLoroDoc(
+  userName: string | null,
+  docId: string,
+  isAdmin?: boolean,
+  initialRoomStatus: RoomStatus = 'open',
+) {
   const docRef = useRef<LoroDoc | null>(null);
   const [nodes, setNodes] = useState<StreamNodeWithIndex[]>([]);
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [userCount, setUserCount] = useState<number>(0);
-  const [ratios, setRatios] = useState<{ id: string; ratio: number; docId: string; userName?: string; colorIndex?: number }[]>([]);
+  const [ratios, setRatios] = useState<{ id: string; ratio: number; docId: string; userName?: string }[]>([]);
+  // ルームの状態。終了・非公開なら閲覧のみ（管理者も書き込めない）
+  const [roomStatus, setRoomStatus] = useState<RoomStatus>(initialRoomStatus);
+  const isReadOnly = roomStatus !== 'open';
+  const isReadOnlyRef = useRef(isReadOnly);
+  isReadOnlyRef.current = isReadOnly;
+  // ルームに入れなかった理由（存在しない・非公開）
+  const [roomError, setRoomError] = useState<RoomError | null>(null);
+  // サーバーでの読み込み・保存がうまくいっていない
+  const [hasSyncProblem, setHasSyncProblem] = useState(false);
   const [ratioBands, setRatioBands] = useState<number[]>([]);
   const [isReady, setIsReady] = useState(false);
   const [hasReceivedServerSnapshot, setHasReceivedServerSnapshot] = useState(false);
@@ -35,7 +52,6 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
   const [canRedo, setCanRedo] = useState(false);
   const [nextUndoTarget, setNextUndoTarget] = useState<UndoRedoTargetInfo | null>(null);
   const [nextRedoTarget, setNextRedoTarget] = useState<UndoRedoTargetInfo | null>(null);
-  const [myColorIndex, setMyColorIndex] = useState<number | undefined>(undefined);
   const nodesRef = useRef<StreamNodeWithIndex[]>([]);
 
   const updateUndoRedoStatus = useCallback((customNodes?: StreamNodeWithIndex[]) => {
@@ -91,7 +107,8 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
 
     // 3. Init UndoManager
     initUndoManager(doc);
-    const cleanupKeys = setupUndoKeyBindings();
+    // 閲覧のみのときは Ctrl+Z / Ctrl+Y でも文書を変えない
+    const cleanupKeys = setupUndoKeyBindings(() => !isReadOnlyRef.current);
 
     // 4. Auto-save
     autoSaveRef.current = createAutoSave(docId, 500);
@@ -117,32 +134,22 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
       onConnectionChange: (state) => {
         setConnectionState(state);
         if (state === 'connected' && userName) {
-          const saved = loadUserColorIndex(userName);
           const attribute = localStorage.getItem('compact-chatment-user-attribute') ?? '';
           const ageGroup = localStorage.getItem('compact-chatment-user-age') ?? '';
-          login(userName, saved ?? undefined, attribute, ageGroup);
+          login(userName, attribute, ageGroup);
         }
       },
       onUserCountChange: setUserCount,
       onRatioChange: (ratioArray) => {
         const myId = getSocketId();
-        const othersRatios = ratioArray.filter(r => r.id !== myId);
-        setRatios(othersRatios);
-
-        const myItem = ratioArray.find(r => r.id === myId);
-        if (myItem && myItem.colorIndex !== undefined) {
-          setMyColorIndex(myItem.colorIndex);
-        }
+        setRatios(ratioArray.filter(r => r.id !== myId));
       },
       onRatioBandsChange: (bands) => {
         setRatioBands(bands);
       },
-      onLoginAck: (ack) => {
-        if (userName === ack.userName) {
-          setMyColorIndex(ack.colorIndex);
-          saveUserColorIndex(ack.userName, ack.colorIndex);
-        }
-      }
+      onRoomStatusChange: setRoomStatus,
+      onRoomError: setRoomError,
+      onSyncProblemChange: setHasSyncProblem,
     });
 
     // 7. Initial render
@@ -176,8 +183,12 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
     canRedo,
     nextUndoTarget,
     nextRedoTarget,
-    myColorIndex,
+    roomStatus,
+    isReadOnly,
+    roomError,
+    hasSyncProblem,
     undo: useCallback(() => {
+      if (isReadOnlyRef.current) return { success: false, target: null };
       const nextItem = getNextUndoItem();
       const targetInfo = resolveTargetInfo(nextItem, nodesRef.current);
       const res = loroUndo();
@@ -186,6 +197,7 @@ export function useLoroDoc(userName: string | null, docId: string, isAdmin?: boo
       return { success: res.success, target: targetInfo };
     }, [refreshNodes, updateUndoRedoStatus]),
     redo: useCallback(() => {
+      if (isReadOnlyRef.current) return { success: false, target: null };
       const nextItem = getNextRedoItem();
       const targetInfo = resolveTargetInfo(nextItem, nodesRef.current);
       const res = loroRedo();

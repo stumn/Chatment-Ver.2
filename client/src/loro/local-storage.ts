@@ -53,15 +53,31 @@ export function loadUserName(): string | null {
   return localStorage.getItem('compact-chatment-username');
 }
 
-export function saveUserColorIndex(userName: string, index: number): void {
-  localStorage.setItem(`chatment-color-index-${userName}`, String(index));
-}
-
-export function loadUserColorIndex(userName: string): number | null {
-  const val = localStorage.getItem(`chatment-color-index-${userName}`);
-  if (val === null) return null;
-  const num = parseInt(val, 10);
-  return isNaN(num) ? null : num;
+/**
+ * ログアウト時に、この端末に保存しているログイン情報を消す。
+ * forgetOnDevice が true なら、次回ログイン画面の自動入力に使う名前・属性・年代も消す
+ * （共用PCで、次の人に前の人の名前が入った状態で表示されないようにするため）。
+ */
+export function clearLoginInfo(forgetOnDevice: boolean): void {
+  try {
+    for (const key of ['chatment-real-name', 'chatment-author-info', 'chatment-handle-options', 'chatment-user-id']) {
+      sessionStorage.removeItem(key);
+    }
+  } catch { }
+  if (!forgetOnDevice) return;
+  try {
+    for (const key of ['compact-chatment-username', 'compact-chatment-user-attribute', 'compact-chatment-user-age']) {
+      localStorage.removeItem(key);
+    }
+    // ルームごとの「同じ人です」確認済みの記録と、廃止した色番号の記録
+    const prefixes = ['chatment-room-name-', 'chatment-color-index-'];
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && prefixes.some(prefix => key.startsWith(prefix))) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch { }
 }
 /**
  * Create a debounced auto-save function.

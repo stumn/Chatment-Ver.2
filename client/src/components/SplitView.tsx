@@ -8,9 +8,8 @@ interface SplitViewProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   docPanel: React.ReactNode;
   chatPanel: React.ReactNode;
-  ratios?: { id: string; ratio: number; docId: string; userName?: string; colorIndex?: number }[];
+  ratios?: { id: string; ratio: number; docId: string; userName?: string }[];
   onSelectRatio: (ratio: number) => void;
-  myColorIndex?: number;
   isDragging?: boolean;
 }
 
@@ -23,7 +22,6 @@ export const SplitView: React.FC<SplitViewProps> = ({
   chatPanel,
   ratios,
   onSelectRatio,
-  myColorIndex,
   isDragging,
 }) => {
   const docHeight = `calc(max(0px, ${ratio * 100}% - 8px))`;

@@ -21,7 +21,11 @@ import { CautiousConfirmProvider } from './components/CautiousConfirmModal';
 import { POST_MENU_CONFIG } from './config/postMenuConfig';
 import { RoomProvider } from './contexts/RoomContext';
 import { makeUserId } from './utils/authorMatch';
+import { LogoutDialog } from './components/LogoutDialog';
+import { clearLoginInfo } from './loro/local-storage';
+import type { RoomStatus } from './loro/sync-client';
 
+<<<<<<< Updated upstream
 export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false }) => {
   // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
   const canOpenSummary = summaryPublic || isAdmin;
@@ -31,6 +35,9 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     if (isAdmin) params.set('admin', 'true');
     window.open(`/?${params}#${docId}`, '_blank', 'noopener');
   }, [docId, isAdmin]);
+=======
+export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, roomStatus: initialRoomStatus = 'open' }) => {
+>>>>>>> Stashed changes
   const [realName, setRealName] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem('chatment-real-name') || null;
@@ -212,8 +219,23 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     canRedo,
     nextUndoTarget,
     nextRedoTarget,
-    myColorIndex,
-  } = useLoroDoc(realName, docId, isAdmin);
+    roomStatus,
+    isReadOnly,
+    roomError,
+    hasSyncProblem,
+  } = useLoroDoc(realName, docId, isAdmin, initialRoomStatus);
+  const [isLogoutOpen, setIsLogoutOpen] = useState(false);
+
+  /** ログアウト：このタブのログイン状態を消してログイン画面に戻る */
+  const handleLogout = useCallback((forgetOnDevice: boolean) => {
+    emitUserAction({ type: 'logout', actionDetails: forgetOnDevice ? 'ログアウト（端末の記憶も消去）' : 'ログアウト' });
+    clearLoginInfo(forgetOnDevice);
+    setIsLogoutOpen(false);
+    setRealName(null);
+    setCurrentAuthorInfo(null);
+    setHandleNameOptions([]);
+    setUserId(`user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  }, []);
   const { ratio, setRatio, containerRef, handleMouseDown, handleDoubleClick, isDragging } = useSplitView({
     onDragStart: (startRatio) => {
       emitUserAction({
@@ -591,7 +613,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 <button
                   className="toolbar-btn"
                   onClick={handleExecuteUndo}
-                  disabled={!canUndo}
+                  disabled={!canUndo || isReadOnly}
                   aria-label="取り消し (Ctrl+Z)"
                 >
                   <svg viewBox="0 0 24 24" width="14" height="14">
@@ -637,7 +659,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 <button
                   className="toolbar-btn"
                   onClick={handleExecuteRedo}
-                  disabled={!canRedo}
+                  disabled={!canRedo || isReadOnly}
                   aria-label="やり直し (Ctrl+Y)"
                 >
                   <svg viewBox="0 0 24 24" width="14" height="14">
@@ -930,9 +952,45 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
             <span className="app-header__user">
               <span>{currentAuthorInfo?.displayName || realName}</span>
             </span>
+            <button
+              className="guide-toggle-btn logout-btn"
+              onClick={() => setIsLogoutOpen(true)}
+              title="ログアウト"
+              aria-label="ログアウト"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <path d="m16 17 5-5-5-5" />
+                <path d="M21 12H9" />
+              </svg>
+              {!isMobileLayout && <span className="btn-label-text">ログアウト</span>}
+            </button>
           </div>
         </div>
       </header>
+
+      {/* ルームの状態や、サーバーとのやり取りの問題を知らせる帯 */}
+      {roomError ? (
+        <div className="room-notice room-notice--error" role="alert">{roomError.message}</div>
+      ) : hasSyncProblem ? (
+        <div className="room-notice room-notice--error" role="alert">
+          サーバーに接続できていません。書き込みは保存されていない可能性があります。自動で接続をやり直しています。
+        </div>
+      ) : isReadOnly ? (
+        <div className="room-notice" role="status">
+          {roomStatus === 'closed'
+            ? 'このルームは終了しました。閲覧と「持ち出す」だけ利用できます。'
+            : 'このルームは非公開になりました。閲覧だけ利用できます。'}
+        </div>
+      ) : null}
+
+      {isLogoutOpen && (
+        <LogoutDialog
+          userName={realName || currentAuthorInfo?.displayName || ''}
+          onConfirm={handleLogout}
+          onCancel={() => setIsLogoutOpen(false)}
+        />
+      )}
 
       <main className={`app-main ${dominantClass}`} style={{ position: 'relative' }}>
         <div className="split-view-shell">
@@ -968,10 +1026,11 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                     onAfterEdit={handleAfterEdit}
                     onJumpToNode={handleJumpToNode}
                     isMobile
+                    readOnly={isReadOnly}
                   />
                 )}
               </div>
-              {mobilePanel === 'chat' && (
+              {mobilePanel === 'chat' && !isReadOnly && (
                 <div className="split-view__footer">
                   <ChatInput
                     doc={doc}
@@ -1005,6 +1064,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 onAfterEdit={handleAfterEdit}
                 onJumpToNode={handleJumpToNode}
                 isCautiousMode={isCautiousMode}
+                readOnly={isReadOnly}
               />
             }
             chatPanel={
@@ -1018,10 +1078,10 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 ratio={ratio}
                 onAfterEdit={handleAfterEdit}
                 onJumpToNode={handleJumpToNode}
+                readOnly={isReadOnly}
               />
             }
             ratios={ratios}
-            myColorIndex={myColorIndex}
             onSelectRatio={(newRatio) => {
               console.log("[App] onSelectRatio called with newRatio:", newRatio);
               // テロメア（仕切りの丸）のクリックで動かしたことを記録する
@@ -1035,7 +1095,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
               setRatio(newRatio);
             }}
           />}
-          {!isMobileLayout && <div className="split-view__footer">
+          {!isMobileLayout && !isReadOnly && <div className="split-view__footer">
             <ChatInput
               doc={doc}
               currentAuthorInfo={currentAuthorInfo || { displayName: '', realName: '', userId: '' }}
@@ -1065,7 +1125,11 @@ export const App: React.FC = () => {
     isAdmin: boolean;
     title: string;
     expectedParticipants?: number;
+<<<<<<< Updated upstream
     summaryPublic?: boolean;
+=======
+    status: RoomStatus;
+>>>>>>> Stashed changes
   }>({
     loading: true,
     error: null,
@@ -1073,6 +1137,7 @@ export const App: React.FC = () => {
     isAdmin: false,
     title: 'Chatment',
     expectedParticipants: 50,
+    status: 'open',
   });
 
   const verifyRoom = useCallback(async (targetDocId: string) => {
@@ -1092,8 +1157,9 @@ export const App: React.FC = () => {
       const searchParams = new URLSearchParams(window.location.search);
       const isAdminParam = searchParams.get('admin') === 'true';
 
-      if (room.status !== 'open' && !isAdminParam) {
-        throw new Error('このルームは終了しているか、アクセスできません。');
+      // 終了（closed）したルームは閲覧のみで入れる。非公開（hidden）は管理者だけ。
+      if (room.status === 'hidden' && !isAdminParam) {
+        throw new Error('このルームにはアクセスできません。');
       }
 
       setRoomState({
@@ -1103,7 +1169,11 @@ export const App: React.FC = () => {
         isAdmin: isAdminParam,
         title: room.title || 'Chatment',
         expectedParticipants: room.expectedParticipants || 50,
+<<<<<<< Updated upstream
         summaryPublic: !!room.summaryPublic,
+=======
+        status: room.status === 'closed' || room.status === 'hidden' ? room.status : 'open',
+>>>>>>> Stashed changes
       });
     } catch (err: any) {
       setRoomState({
@@ -1113,6 +1183,7 @@ export const App: React.FC = () => {
         isAdmin: false,
         title: 'Chatment',
         expectedParticipants: 50,
+        status: 'open',
       });
     }
   }, []);
@@ -1134,7 +1205,7 @@ export const App: React.FC = () => {
     const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
     if (!hash) {
       // ハッシュが空＝ルームIDなし → エラー
-      setRoomState({ loading: false, error: 'ルームURLが指定されていません。管理者からルームのURLを受け取ってください。', verifiedDocId: null, isAdmin: false, title: 'Chatment' });
+      setRoomState({ loading: false, error: 'ルームURLが指定されていません。管理者からルームのURLを受け取ってください。', verifiedDocId: null, isAdmin: false, title: 'Chatment', status: 'open' });
       return;
     }
     verifyRoom(hash);
@@ -1178,6 +1249,7 @@ export const App: React.FC = () => {
             isAdmin={roomState.isAdmin}
             roomTitle={roomState.title}
             expectedParticipants={roomState.expectedParticipants}
+            roomStatus={roomState.status}
             mobileMode={new URLSearchParams(window.location.search).get('mobile') === 'true'}
             summaryPublic={roomState.summaryPublic}
           />

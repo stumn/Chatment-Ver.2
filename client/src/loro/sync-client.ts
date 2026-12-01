@@ -2,6 +2,12 @@ import { io, Socket } from 'socket.io-client';
 import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
+export type RoomStatus = 'open' | 'closed' | 'hidden';
+export interface RoomError {
+  code: string;
+  message: string;
+}
+
 interface SyncClientOptions {
   doc: LoroDoc;
   docId: string;
@@ -10,10 +16,20 @@ interface SyncClientOptions {
   onSnapshotReceived?: () => void;
   onConnectionChange: (state: ConnectionState) => void;
   onUserCountChange?: (count: number) => void;
-  onRatioChange?: (ratios: { id: string; ratio: number; docId: string; userName?: string; colorIndex?: number }[]) => void;
+  onRatioChange?: (ratios: { id: string; ratio: number; docId: string; userName?: string }[]) => void;
   onRatioBandsChange?: (bands: number[]) => void;
-  onLoginAck?: (ack: { userName: string; colorIndex: number }) => void;
+  /** ルームの状態（開いている / 終了 / 非公開）が分かったとき・変わったとき */
+  onRoomStatusChange?: (status: RoomStatus) => void;
+  /** ルームに入れなかったとき（存在しない・非公開） */
+  onRoomError?: (error: RoomError) => void;
+  /** サーバーでの読み込み・保存がうまくいっていない（true）／回復した（false） */
+  onSyncProblemChange?: (hasProblem: boolean) => void;
 }
+
+// 読み込み・保存に失敗したときに入り直すまでの待ち時間（失敗が続くほど延ばす）
+const RETRY_FIRST_DELAY_MS = 5000;
+const RETRY_MAX_DELAY_MS = 30000;
+
 let socket: Socket | null = null;
 let currentDocId: string | null = null;
 
@@ -26,6 +42,22 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   currentDocId = docId;
   onConnectionChange('connecting');
 
+  // 終了・非公開のルームでは、自分の変更をサーバーへ送らない（サーバー側でも断られる）
+  let isReadOnly = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryDelay = RETRY_FIRST_DELAY_MS;
+
+  const joinDoc = () => {
+    socket?.emit('join-doc', { docId, isAdmin: !!options.isAdmin });
+  };
+
+  const clearRetry = () => {
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
   socket = io({
     transports: ['websocket', 'polling'],
     timeout: 5000,
@@ -34,7 +66,7 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket.on('connect', () => {
     console.log('[Sync] Connected to server');
     onConnectionChange('connected');
-    socket!.emit('join-doc', { docId, isAdmin: !!options.isAdmin });
+    joinDoc();
   });
 
   // 自分の変更（commit）が起きるたびに、その差分だけを送る。
@@ -42,7 +74,7 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   // 未接続中の変更はここでは送れないが、再接続時の sync-snapshot 受信後にまとめて送り直す。
   const unsubscribeLocalUpdates = doc.subscribeLocalUpdates((update) => {
     if (!socket || !socket.connected) return;
-    if (doc.isDetached()) return;
+    if (isReadOnly || doc.isDetached()) return;
     socket.emit('send-update', { docId, update });
   });
 
@@ -57,6 +89,13 @@ export function initSyncClient(options: SyncClientOptions): () => void {
       console.warn('[Sync] Failed to import server snapshot:', err);
       return;
     }
+
+    // サーバーから最新の状態を受け取れた = 読み込み・保存の問題は解消した
+    clearRetry();
+    retryDelay = RETRY_FIRST_DELAY_MS;
+    options.onSyncProblemChange?.(false);
+
+    if (isReadOnly) return;
 
     // サーバーがまだ持っていない変更（オフライン中の編集や、ブラウザに保存されていた分）だけを送る。
     // スナップショットに含まれるバージョン情報 = サーバーが持っている範囲。
@@ -80,8 +119,42 @@ export function initSyncClient(options: SyncClientOptions): () => void {
     }
   });
 
+  socket.on('room-status', (status: RoomStatus) => {
+    const wasReadOnly = isReadOnly;
+    isReadOnly = status !== 'open';
+    options.onRoomStatusChange?.(status);
+    // 終了 → 再開 になったら入り直す。終了の瞬間に書いてサーバーに断られた変更があっても、
+    // 入り直したときの sync-snapshot の処理で「サーバーに足りない分」として送り直されるので、
+    // その後の変更が「前提の変更が届いていない」状態で止まってしまうことがない。
+    if (wasReadOnly && !isReadOnly && socket?.connected) {
+      joinDoc();
+    }
+  });
+
+  socket.on('room-error', (payload: RoomError | string) => {
+    const error = typeof payload === 'string'
+      ? { code: 'unknown', message: payload }
+      : payload;
+    options.onRoomError?.(error);
+  });
+
+  // サーバーで文書の読み込み・保存に失敗した（データベースに一時的につながらない等）。
+  // 利用者に知らせつつ、少し待ってから入り直す。入り直して最新の状態を受け取れれば、
+  // 保存できていなかった自分の変更も sync-snapshot の処理で送り直される。
+  socket.on('sync-error', () => {
+    options.onSyncProblemChange?.(true);
+    if (retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (socket?.connected) joinDoc();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, RETRY_MAX_DELAY_MS);
+  });
+
   socket.on('disconnect', () => {
     console.log('[Sync] Disconnected from server');
+    // 再接続すると自動で入り直すので、予約していた入り直しは取り消す
+    clearRetry();
     onConnectionChange('disconnected');
   });
 
@@ -99,11 +172,9 @@ export function initSyncClient(options: SyncClientOptions): () => void {
     options.onRatioBandsChange?.(bands);
   });
 
-  socket.on('login-ack', (ack: { userName: string; colorIndex: number }) => {
-    options.onLoginAck?.(ack);
-  });
   // Cleanup function
   return () => {
+    clearRetry();
     unsubscribeLocalUpdates();
     if (socket) {
       socket.disconnect();
@@ -164,33 +235,8 @@ export function emitUserAction(payload: UserActionPayload): void {
 export function getSocketId(): string | null {
   return socket?.id ?? null;
 }
-export function login(userName: string, colorIndex?: number, attribute?: string, ageGroup?: string): void {
+export function login(userName: string, attribute?: string, ageGroup?: string): void {
   if (socket && socket.connected) {
-    socket.emit('login', { userName, colorIndex, attribute, ageGroup });
+    socket.emit('login', { userName, attribute, ageGroup });
   }
-}
-
-const PALETTE = [
-  '#3b82f6', // 0: ソフトブルー
-  '#a78bfa', // 1: パステルパープル
-  '#10b981', // 2: エメラルド
-  '#f59e0b', // 3: ソフトアンバー
-  '#ec4899', // 4: 優しいピンク
-  '#14b8a6', // 5: ターコイズ
-  '#f97316', // 6: ソフトオレンジ
-];
-
-const COLOR_MAP = [0, 4, 2, 6, 1, 5, 3];
-
-export function getUserColor(colorIndex: number | undefined, idOrName: string): string {
-  if (colorIndex !== undefined && colorIndex >= 0) {
-    return PALETTE[COLOR_MAP[colorIndex % COLOR_MAP.length]];
-  }
-  let hash = 0;
-  for (let i = 0; i < idOrName.length; i += 1) {
-    hash = (hash << 5) - hash + idOrName.charCodeAt(i);
-    hash |= 0;
-  }
-  const idx = Math.abs(hash) % PALETTE.length;
-  return PALETTE[COLOR_MAP[idx]];
 }

@@ -16,6 +16,8 @@ interface ChatPanelProps {
   onAfterEdit: () => void;
   onJumpToNode: (index: number, target: 'doc' | 'chat') => void;
   isMobile?: boolean;
+  /** 終了したルームなど、閲覧のみのとき */
+  readOnly?: boolean;
 }
 
 export const ChatPanel: React.FC<ChatPanelProps> = ({
@@ -29,6 +31,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
   onAfterEdit,
   onJumpToNode,
   isMobile = false,
+  readOnly = false,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -120,6 +123,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
             onAfterEdit={onAfterEdit}
             onJumpToNode={onJumpToNode}
             isMobile={isMobile}
+            readOnly={readOnly}
           />
         ))}
         <div ref={messagesEndRef} />

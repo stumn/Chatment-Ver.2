@@ -1,6 +1,54 @@
-const { User, Room } = require('./db');
+const { User, Room, RoomMember } = require('./db');
 const { getSnapshot, applyUpdate } = require('./snapshot-manager');
 const { groupIndexOfRatio } = require('./summary');
+
+// docId -> ルームの状態（'open' | 'closed' | 'hidden'）
+// 書き込みのたびにデータベースへ問い合わせないよう、メモリに覚えておく。
+// 状態を変えるのは管理画面の API だけなので、そこで setRoomStatus を呼んで更新する。
+const roomStatusCache = new Map();
+
+async function getRoomStatus(docId) {
+  const cached = roomStatusCache.get(docId);
+  if (cached) return cached;
+  const room = await Room.findOne({ docId }).select('status');
+  const status = room ? room.status : null;
+  if (status) roomStatusCache.set(docId, status);
+  return status;
+}
+
+/**
+ * ルームの参加者情報を記録する（ログインと入室の両方がそろった時点で呼ぶ）。
+ * 属性・年代はルームごとに保存するので、別のルームの同じ名前の人に上書きされない。
+ */
+async function recordRoomMember(socket) {
+  const { docId, roomId, userName } = socket;
+  if (!docId || !userName) return;
+  const now = new Date();
+
+  const set = { roomId, lastSeenAt: now };
+  if (socket.userAttribute) set.attribute = socket.userAttribute;
+  if (socket.userAgeGroup) set.ageGroup = socket.userAgeGroup;
+  const upsertMember = () => RoomMember.updateOne(
+    { docId, userName },
+    { $set: set, $setOnInsert: { joinedAt: now } },
+    { upsert: true }
+  );
+  try {
+    await upsertMember();
+  } catch (err) {
+    // 同時に2回登録しようとした場合は一意制約で片方が失敗するので、もう一度だけ試す
+    if (err && err.code === 11000) await upsertMember();
+    else throw err;
+  }
+
+  // 入室確認（同じ名前の人がいるか）で使うルームの参加者名一覧
+  await Room.updateOne({ docId }, { $addToSet: { userIds: userName } });
+  // ニックネームごとの入室履歴（同じルームは1回だけ記録する）
+  await User.updateOne(
+    { userName, 'rooms.docId': { $ne: docId } },
+    { $push: { rooms: { roomId, docId, joinedAt: now } } }
+  );
+}
 
 // ─── 仕切り位置の集計・配信設定 ───
 const NUM_BANDS = 16;
@@ -189,45 +237,20 @@ function registerSocketHandlers(io, helpers) {
     console.log(`[WS] Client connected: ${socket.id}`);
     saveSystemLog('info', 'client-connected', { socketId: socket.id });
 
-    socket.on('login', async ({ userName, colorIndex, attribute = '', ageGroup = '' }) => {
+    socket.on('login', async (payload) => {
+      const { userName, attribute = '', ageGroup = '' } = payload || {};
+      if (typeof userName !== 'string' || !userName.trim()) return;
+      // 入室処理（join-doc）と並行して進むので、名前は最初に覚えておく
+      socket.userName = userName;
+      socket.userAttribute = attribute;
+      socket.userAgeGroup = ageGroup;
       try {
-        let assignedColorIndex = colorIndex;
-        const existingForColor = await User.findOne({ userName }).select('colorIndex');
-        const isNew = !existingForColor;
-        if (existingForColor) {
-          assignedColorIndex = existingForColor.colorIndex;
-        } else if (assignedColorIndex === undefined || assignedColorIndex === null || assignedColorIndex < 0) {
-          // 全ユーザーを読み込まず、色番号が最大の1人だけを取り出す（結果は以前と同じ）
-          const maxUser = await User.findOne({}).sort({ colorIndex: -1 }).select('colorIndex');
-          const maxIndex = typeof maxUser?.colorIndex === 'number' ? maxUser.colorIndex : -1;
-          assignedColorIndex = maxIndex + 1;
-        }
-        socket.colorIndex = assignedColorIndex;
-
-        const roomEntry = (socket.docId && socket.roomId)
-          ? [{ roomId: socket.roomId, docId: socket.docId }]
-          : [];
-
-        const result = await User.findOneAndUpdate(
+        const result = await User.updateOne(
           { userName },
-          {
-            $set: {
-              ...(attribute ? { attribute } : {}),
-              ...(ageGroup  ? { ageGroup  } : {}),
-            },
-            $setOnInsert: {
-              colorIndex: assignedColorIndex,
-            },
-            ...(roomEntry.length > 0 ? {
-              $addToSet: { rooms: { $each: roomEntry } },
-            } : {}),
-          },
-          {
-            upsert: true,
-            new: true,
-            setDefaultsOnInsert: true,
-          }
+          { $setOnInsert: { userName } },
+          { upsert: true }
         );
+<<<<<<< Updated upstream
 
         socket.userName = userName;
         socket.userAttribute = attribute;
@@ -235,6 +258,10 @@ function registerSocketHandlers(io, helpers) {
         socket.emit('login-ack', { userName, colorIndex: assignedColorIndex });
         // 名前が分かる前に届いていた比率を、ここで記録する
         flushRatioState(socket);
+=======
+        const isNew = result.upsertedCount > 0;
+        socket.emit('login-ack', { userName });
+>>>>>>> Stashed changes
 
         await saveSystemLog(
           'info',
@@ -244,12 +271,7 @@ function registerSocketHandlers(io, helpers) {
           socket.docId || null
         );
 
-        if (socket.docId) {
-          await Room.findOneAndUpdate(
-            { docId: socket.docId },
-            { $addToSet: { userIds: userName } }
-          );
-        }
+        await recordRoomMember(socket);
       } catch (err) {
         console.error('[WS] Login error:', err.message);
         await saveSystemLog('error', 'error', { socketId: socket.id, message: `Login error: ${err.message}` });
@@ -265,19 +287,22 @@ function registerSocketHandlers(io, helpers) {
       try {
         const room = await Room.findOne({ docId });
         if (!room) {
-          socket.emit('room-error', '指定されたルームが存在しません。');
+          socket.emit('room-error', { code: 'not-found', message: '指定されたルームが存在しません。' });
           return;
         }
-        if (room.status !== 'open' && !isAdmin) {
-          socket.emit('room-error', 'このルームは終了しているか、アクセスできません。');
+        // 終了（closed）したルームは、閲覧のみで入れる。非公開（hidden）は管理者だけ。
+        if (room.status === 'hidden' && !isAdmin) {
+          socket.emit('room-error', { code: 'hidden', message: 'このルームにはアクセスできません。' });
           return;
         }
+        roomStatusCache.set(docId, room.status);
 
         socket.join(docId);
         // スマホ表示と分かっている人は、仕切りの配信グループに入れない
         if (socket.device !== 'mobile') socket.join(ratioRoomOf(docId));
         socket.docId = docId;
         socket.roomId = room._id.toString();
+<<<<<<< Updated upstream
         // 入室の処理中（docId が決まる前）に届いた比率を、ここで共有・記録する
         if (typeof socket.ratioBeforeJoin === 'number') {
           const pendingRatio = socket.ratioBeforeJoin;
@@ -285,6 +310,9 @@ function registerSocketHandlers(io, helpers) {
           applyRatio(socket, pendingRatio);
         }
         queueMobilePanel(socket);
+=======
+        socket.emit('room-status', room.status);
+>>>>>>> Stashed changes
         console.log(`[WS] ${socket.id} joined doc "${docId}" (admin: ${isAdmin})`);
         await saveSystemLog(
           'info',
@@ -298,22 +326,12 @@ function registerSocketHandlers(io, helpers) {
         const snapshot = await getSnapshot(docId, { persistNew: true });
         socket.emit('sync-snapshot', snapshot);
 
-        if (socket.userName) {
-          if (!room.userIds.includes(socket.userName)) {
-            room.userIds.push(socket.userName);
-            await room.save();
-          }
-          const user = await User.findOne({ userName: socket.userName });
-          if (user) {
-            const alreadyInRoom = user.rooms.some(r => r.docId === docId);
-            if (!alreadyInRoom) {
-              user.rooms.push({ roomId: socket.roomId, docId });
-              await user.save();
-            }
-          }
-        }
+        await recordRoomMember(socket);
       } catch (err) {
         console.error(`[WS] Error sending snapshot for "${docId}":`, err.message);
+        // 文書を読み込めなかったこと（データベースに一時的につながらない等）を本人に知らせる。
+        // クライアントは「保存されていない可能性があります」と表示し、少し待ってから入り直す。
+        socket.emit('sync-error', { code: 'load-failed' });
         await saveSystemLog('error', 'error', { socketId: socket.id, message: `Error sending snapshot: ${err.message}` }, socket.roomId, docId);
       }
 
@@ -327,8 +345,18 @@ function registerSocketHandlers(io, helpers) {
       }
     });
 
-    socket.on('send-update', async ({ docId, update }) => {
+    socket.on('send-update', async (payload) => {
+      const { docId, update } = payload || {};
+      // 入室しているルームの文書にだけ書き込める
+      if (!docId || docId !== socket.docId) return;
       try {
+        // 終了・非公開のルームには、管理者も含めて書き込めない。
+        // 届いた変更は捨て、送ってきた本人に最新の状態を伝えて閲覧のみに切り替えてもらう。
+        const status = await getRoomStatus(docId);
+        if (status !== 'open') {
+          socket.emit('room-status', status || 'hidden');
+          return;
+        }
         await applyUpdate(docId, update, {
           roomId: socket.roomId,
           userAttribute: socket.userAttribute || '',
@@ -337,6 +365,7 @@ function registerSocketHandlers(io, helpers) {
         socket.to(docId).emit('receive-update', update);
       } catch (err) {
         console.error(`[WS] Error applying update for "${docId}":`, err.message);
+        socket.emit('sync-error', { code: 'save-failed' });
         await saveSystemLog('error', 'error', { socketId: socket.id, message: `Error applying update: ${err.message}` }, socket.roomId, docId);
       }
     });
@@ -429,6 +458,14 @@ function registerSocketHandlers(io, helpers) {
       }
     });
   });
+
+  return {
+    /** 管理画面でルームの状態が変わったときに呼ぶ。入室中の全員にすぐ知らせる。 */
+    setRoomStatus(docId, status) {
+      roomStatusCache.set(docId, status);
+      io.in(docId).emit('room-status', status);
+    },
+  };
 }
 
 module.exports = { registerSocketHandlers, getLiveDistribution, listRatioDocIds };

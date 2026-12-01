@@ -303,10 +303,12 @@ export function redo(): { success: boolean; item: UndoStackItem | null } {
  * Set up global keyboard shortcuts for undo/redo.
  * Returns a cleanup function.
  */
-export function setupUndoKeyBindings(): () => void {
+export function setupUndoKeyBindings(isEnabled: () => boolean = () => true): () => void {
   const handler = (e: KeyboardEvent) => {
     const isCtrlOrMeta = e.ctrlKey || e.metaKey;
     if (!isCtrlOrMeta) return;
+    // 閲覧のみのルームなどでは、取り消し・やり直しで文書を変えない
+    if (!isEnabled()) return;
 
     if (e.key === 'z' && !e.shiftKey) {
       e.preventDefault();

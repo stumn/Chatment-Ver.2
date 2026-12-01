@@ -12,11 +12,14 @@ documentSnapshotSchema.pre('save', function (next) {
 });
 const DocumentSnapshot = mongoose.model('DocumentSnapshot', documentSnapshotSchema);
 
+// ニックネームの一覧と、そのニックネームで入ったルームの履歴。
+// 属性・年代はルームごとに RoomMember へ保存する（同じ名前の別人で上書きされないように）。
+// attribute / ageGroup / colorIndex は旧データとの互換のために残しているだけで、新しくは書き込まない。
 const userSchema = new mongoose.Schema({
   userName: { type: String, required: true, unique: true, index: true },
-  colorIndex: { type: Number, required: true },
-  attribute: { type: String, default: '' },    // 属性（学部生, 院生, 教員, その他）
-  ageGroup: { type: String, default: '' },      // 年代（10s, 20s, ...）
+  colorIndex: { type: Number },                 // 旧データ（色アイコン廃止により未使用）
+  attribute: { type: String, default: '' },    // 旧データ（RoomMember に移行）
+  ageGroup: { type: String, default: '' },      // 旧データ（RoomMember に移行）
   rooms: [{                                     // ログインしたルームの履歴
     roomId: { type: String },                   // Room._id
     docId: { type: String },                    // Room.docId
@@ -48,6 +51,19 @@ roomSchema.pre('save', function (next) {
   next();
 });
 const Room = mongoose.model('Room', roomSchema);
+
+// ルームの参加者（ルーム × ニックネームごとに1件）
+const roomMemberSchema = new mongoose.Schema({
+  roomId: { type: String },                     // Room._id
+  docId: { type: String, required: true },      // Room.docId
+  userName: { type: String, required: true },
+  attribute: { type: String, default: '' },     // そのルームで名乗った属性（学部生, 院生, 教員, その他）
+  ageGroup: { type: String, default: '' },      // そのルームで名乗った年代（10s, 20s, ...）
+  joinedAt: { type: Date, default: Date.now },  // 初めて入った日時
+  lastSeenAt: { type: Date, default: Date.now },// 最後に入った日時
+});
+roomMemberSchema.index({ docId: 1, userName: 1 }, { unique: true });
+const RoomMember = mongoose.model('RoomMember', roomMemberSchema);
 
 const systemLogSchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now },
@@ -102,4 +118,8 @@ async function connectDB() {
   }
 }
 
+<<<<<<< Updated upstream
 module.exports = { connectDB, DocumentSnapshot, User, Room, SystemLog, UserActionLog, SummarySnapshot };
+=======
+module.exports = { connectDB, DocumentSnapshot, User, Room, RoomMember, SystemLog, UserActionLog };
+>>>>>>> Stashed changes

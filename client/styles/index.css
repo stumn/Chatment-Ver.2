@@ -333,6 +333,62 @@ body {
   min-width: 0;
 }
 
+/* ─── Room Notice（終了したルーム・接続の問題を知らせる帯） ─── */
+
+.room-notice {
+  flex-shrink: 0;
+  padding: 6px var(--space-md, 16px);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--text-secondary, var(--text-muted));
+  background: var(--bg-secondary, var(--bg-primary));
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.room-notice--error {
+  color: #b42318;
+  background: #fef3f2;
+  border-bottom-color: #fecdca;
+}
+
+[data-theme='dark'] .room-notice--error {
+  color: #fda29b;
+  background: #3b1715;
+  border-bottom-color: #7a271a;
+}
+
+/* ─── Logout ─── */
+
+.logout-dialog__text {
+  font-size: var(--font-size-sm);
+  line-height: 1.7;
+  color: var(--text-secondary, var(--text-muted));
+  margin-bottom: 12px;
+}
+
+.logout-dialog__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+  color: var(--text-secondary, var(--text-muted));
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+
+.logout-dialog__option input {
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.logout-dialog__cancel {
+  background: transparent;
+  color: var(--text-secondary, var(--text-muted));
+  border: 1px solid var(--border-medium, var(--border-subtle));
+}
+
 /* ─── Connection Status ─── */
 
 .connection-status {

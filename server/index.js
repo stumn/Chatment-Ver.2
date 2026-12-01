@@ -139,6 +139,8 @@ app.post('/api/rooms/:roomId/status', async (req, res) => {
       return res.status(404).json({ error: 'Room not found' });
     }
     await saveSystemLog('info', 'room-status-changed', { status }, room._id.toString(), req.params.roomId);
+    // 入室中の人の画面を、その場で「閲覧のみ」などに切り替える
+    socketApi.setRoomStatus(req.params.roomId, status);
     res.json(room);
   } catch (err) {
     console.error('[API] POST room status error:', err.message);
@@ -326,7 +328,7 @@ app.get('*', (req, res) => {
 // ─── Socket.IO ──────────────────────────────────────────
 
 const { registerSocketHandlers } = require('./socket-handlers');
-registerSocketHandlers(io, { saveSystemLog, saveUserActionLog });
+const socketApi = registerSocketHandlers(io, { saveSystemLog, saveUserActionLog });
 
 // ─── Start ──────────────────────────────────────────────
 

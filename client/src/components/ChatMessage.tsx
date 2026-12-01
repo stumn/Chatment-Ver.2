@@ -24,6 +24,8 @@ interface ChatMessageProps {
   onAfterEdit: () => void;
   onJumpToNode: (index: number, target: 'doc' | 'chat', source?: string) => void;
   isMobile?: boolean;
+  /** 終了したルームなど、閲覧のみのとき（リアクション・編集・削除をできなくする） */
+  readOnly?: boolean;
 }
 
 export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
@@ -37,6 +39,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   onAfterEdit,
   onJumpToNode,
   isMobile = false,
+  readOnly = false,
 }) => {
   const { node, index, id } = nodeWithIndex;
   const { R } = useRoom();
@@ -52,14 +55,14 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
 
   const handleVote = (emoji: '⇧' | '⇩', e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    if (!doc) return;
+    if (!doc || readOnly) return;
     const newEmoji = myReaction === emoji ? '' : emoji;
     addReaction(doc, index, userId, newEmoji);
     onAfterEdit();
   };
 
   const handleToggleEmoji = (emoji: string) => {
-    if (!doc) return;
+    if (!doc || readOnly) return;
     toggleEmojiReaction(doc, index, userId, emoji);
     onAfterEdit();
   };
@@ -110,7 +113,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   // 1章: 同じ人（ニックネーム一致を含む）の投稿判定、かつ本文が空でない行
   const isOwnMessage = isOwn;
   const hasContent = Boolean(content && content.trim() !== '');
-  const showMenu = isOwnMessage && hasContent;
+  const showMenu = isOwnMessage && hasContent && !readOnly;
 
   const handleEditInDoc = () => {
     onJumpToNode(index, 'doc', 'chat-menu-edit');
@@ -168,6 +171,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <button
               className={`chat-message__reaction-badge chat-message__reaction-badge--upvote ${myReaction === '⇧' ? 'chat-message__reaction-badge--active' : ''}`}
               onClick={(e) => handleVote('⇧', e)}
+              disabled={readOnly}
               title="いいね (Upvote)"
               aria-label="いいね"
             >
@@ -176,12 +180,13 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <button
               className={`chat-message__reaction-badge chat-message__reaction-badge--downvote ${myReaction === '⇩' ? 'chat-message__reaction-badge--active' : ''}`}
               onClick={(e) => handleVote('⇩', e)}
+              disabled={readOnly}
               title="よくないね (Downvote)"
               aria-label="よくないね"
             >
               👎 {downvotes > 0 && formatReactionCount(downvotes)}
             </button>
-            <div className="chat-message__picker-container">
+            <div className="chat-message__picker-container" style={readOnly ? { display: 'none' } : undefined}>
               <button
                 ref={addButtonRef}
                 className={`chat-message__reaction-badge chat-message__reaction-badge--add ${isPickerOpen ? 'chat-message__reaction-badge--active' : ''}`}
@@ -238,6 +243,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <button
               className={`chat-message__reaction-badge chat-message__reaction-badge--upvote ${myReaction === '⇧' ? 'chat-message__reaction-badge--active' : ''}`}
               onClick={(e) => handleVote('⇧', e)}
+              disabled={readOnly}
               title="いいね (Upvote)"
               aria-label="いいね"
             >
@@ -246,12 +252,13 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
             <button
               className={`chat-message__reaction-badge chat-message__reaction-badge--downvote ${myReaction === '⇩' ? 'chat-message__reaction-badge--active' : ''}`}
               onClick={(e) => handleVote('⇩', e)}
+              disabled={readOnly}
               title="よくないね (Downvote)"
               aria-label="よくないね"
             >
               👎 {downvotes > 0 && formatReactionCount(downvotes)}
             </button>
-            <div className="chat-message__picker-container">
+            <div className="chat-message__picker-container" style={readOnly ? { display: 'none' } : undefined}>
               <button
                 ref={addButtonRef}
                 className={`chat-message__reaction-badge chat-message__reaction-badge--add ${isPickerOpen ? 'chat-message__reaction-badge--active' : ''}`}
@@ -287,6 +294,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
 export const ChatMessage = React.memo(ChatMessageComponent, (prevProps, nextProps) => {
   if (prevProps.isOwn !== nextProps.isOwn) return false;
   if (prevProps.isMobile !== nextProps.isMobile) return false;
+  if (prevProps.readOnly !== nextProps.readOnly) return false;
   if (prevProps.isMenuOpen !== nextProps.isMenuOpen) return false;
   if (prevProps.userId !== nextProps.userId) return false;
   if (prevProps.nodeWithIndex.index !== nextProps.nodeWithIndex.index) return false;
