@@ -1,7 +1,12 @@
 /* ─── Admin Panel Custom Styles ─── */
 
 .admin-layout {
-  min-height: 100vh;
+  /*
+   * html / body / #root は overflow: hidden（ルーム画面用）なので、
+   * min-height だと中身に合わせて伸びて、はみ出した分が隠れてスクロールできない。
+   * 高さを画面に固定し、この枠の中でスクロールさせる。
+   */
+  height: 100%;
   background: var(--bg-primary);
   color: var(--text-primary);
   font-family: var(--font-family);
