@@ -303,10 +303,117 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   return { period, days, groups, notes, generatedAt: new Date(now).toISOString() };
 }
 
+// ─── 時間の流れ（ヒートマップ・割合の推移・個人の推移） ───
+
+const NUM_BANDS = 16; // 仕切りの丸（テロメア）と同じ帯の数
+const BIN_CANDIDATES_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360];
+const TARGET_BINS = 60;
+const MIN_MS = 60 * 1000;
+
+/** ratio(ドキュメント側) → 0〜15 の帯番号（上端=チャット100% が 0） */
+function bandIndexOfRatio(docRatio) {
+  return Math.min(NUM_BANDS - 1, Math.max(0, Math.floor(docRatio * NUM_BANDS)));
+}
+
+/** 時間の幅に合わせて、区切りの長さ（分）を選ぶ（60本前後になるように） */
+function chooseBinMs(spanMs) {
+  const roughMin = spanMs / TARGET_BINS / MIN_MS;
+  const m = BIN_CANDIDATES_MIN.find((c) => c >= roughMin) ?? BIN_CANDIDATES_MIN[BIN_CANDIDATES_MIN.length - 1];
+  return m * MIN_MS;
+}
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/**
+ * 1日の中の時間の流れを計算する（純粋な関数）。
+ * - bins：区切りごとの「平均人数」。帯（16）とグループ（5）ごと。スマホと比率不明は別に数える。
+ *   平均人数 = その区切りの中にいた時間の合計 ÷ 区切りの長さ
+ * - people：includePeople のときだけ。1人ずつの区間（名前つき。管理者用）
+ */
+function computeTimeline({ actionLogs, systemLogs, period, now = Date.now(), includePeople = false }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error('period must be YYYY-MM-DD');
+  const day = jstDayRange(period);
+  const timelines = buildTimelines(actionLogs, systemLogs, { until: Math.min(now, day.to) });
+
+  // この日に人がいた範囲（最初に来た時刻〜最後に帰った時刻）
+  let from = Infinity;
+  let to = -Infinity;
+  for (const segs of timelines.values()) {
+    for (const s of segs) {
+      const a = Math.max(s.start, day.from);
+      const b = Math.min(s.end, day.to);
+      if (b > a) {
+        from = Math.min(from, a);
+        to = Math.max(to, b);
+      }
+    }
+  }
+  if (from === Infinity) return { period, range: null, binMs: 0, bins: [], people: includePeople ? [] : undefined };
+
+  const binMs = chooseBinMs(to - from);
+  from = Math.floor(from / binMs) * binMs; // 区切りのよい時刻にそろえる
+  const count = Math.ceil((to - from) / binMs);
+  const bins = Array.from({ length: count }, (_, i) => ({
+    start: from + i * binMs,
+    bands: new Array(NUM_BANDS).fill(0),
+    groups: [0, 0, 0, 0, 0],
+    unknown: 0,
+    mobile: 0,
+  }));
+
+  for (const segs of timelines.values()) {
+    for (const s of segs) {
+      const a = Math.max(s.start, from);
+      const b = Math.min(s.end, from + count * binMs);
+      if (b <= a) continue;
+      for (let i = Math.floor((a - from) / binMs); i < count && from + i * binMs < b; i++) {
+        const bs = from + i * binMs;
+        const share = (Math.min(b, bs + binMs) - Math.max(a, bs)) / binMs;
+        if (share <= 0) continue;
+        const bin = bins[i];
+        if (s.device === 'mobile') bin.mobile += share;
+        else if (s.ratio === null) bin.unknown += share;
+        else {
+          bin.bands[bandIndexOfRatio(s.ratio)] += share;
+          bin.groups[groupIndexOfRatio(s.ratio)] += share;
+        }
+      }
+    }
+  }
+  for (const bin of bins) {
+    bin.bands = bin.bands.map(round2);
+    bin.groups = bin.groups.map(round2);
+    bin.unknown = round2(bin.unknown);
+    bin.mobile = round2(bin.mobile);
+  }
+
+  let people;
+  if (includePeople) {
+    const posts = extractPosts(actionLogs).filter((p) => p.t >= day.from && p.t < day.to);
+    people = [];
+    for (const [name, segs] of timelines) {
+      const inDay = segs
+        .map((s) => ({ start: Math.max(s.start, day.from), end: Math.min(s.end, day.to), ratio: s.ratio, device: s.device }))
+        .filter((s) => s.end > s.start);
+      if (inDay.length === 0) continue;
+      const c = classifyPerson(inDay, day.from, day.to);
+      people.push({
+        name,
+        group: c.kind === 'group' ? c.index : c.kind, // 0〜4 / 'mobile' / 'unknown'
+        chatPosts: posts.filter((p) => p.author === name && p.source === 'chat').length,
+        docPosts: posts.filter((p) => p.author === name && p.source === 'doc').length,
+        segments: inDay.map((s) => ({ ...s, group: s.device === 'mobile' || s.ratio === null ? null : groupIndexOfRatio(s.ratio) })),
+      });
+    }
+    people.sort((x, y) => x.name.localeCompare(y.name, 'ja'));
+  }
+
+  return { period, range: { from, to: from + count * binMs }, binMs, bins, people };
+}
+
 // ─── DBから読む ───────────────────────────────────────────
 
-/** DBからログを読み、サマリーを返す */
-async function getRoomSummary({ UserActionLog, SystemLog }, docId, period = 'all') {
+/** DBから、集計に使うログを読む */
+async function fetchRoomLogs({ UserActionLog, SystemLog }, docId) {
   const [actionLogs, systemLogs] = await Promise.all([
     UserActionLog.find(
       { docId, type: { $in: [...RATIO_LOG_TYPES, ...POST_LOG_TYPES] } },
@@ -322,12 +429,29 @@ async function getRoomSummary({ UserActionLog, SystemLog }, docId, period = 'all
       { _id: 0, event: 1, timestamp: 1, 'details.userName': 1 }
     ).lean(),
   ]);
+  return { actionLogs, systemLogs };
+}
+
+/** DBからログを読み、サマリーを返す */
+async function getRoomSummary(models, docId, period = 'all') {
+  const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
   return computeSummary({ actionLogs, systemLogs, period });
+}
+
+/** DBからログを読み、1日の時間の流れを返す（includePeople は管理者のときだけ true にする） */
+async function getRoomTimeline(models, docId, period, { includePeople = false } = {}) {
+  const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
+  return computeTimeline({ actionLogs, systemLogs, period, includePeople });
 }
 
 module.exports = {
   GROUPS,
+  NUM_BANDS,
   groupIndexOfRatio,
+  bandIndexOfRatio,
+  chooseBinMs,
+  computeTimeline,
+  getRoomTimeline,
   jstDateKey,
   jstDayRange,
   buildTimelines,

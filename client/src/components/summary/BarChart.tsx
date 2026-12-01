@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { useContainerWidth } from './common';
 
 /**
  * ライブラリを使わない、SVGの縦棒グラフ。
@@ -57,23 +58,9 @@ function barPath(x: number, y: number, w: number, h: number): string {
 }
 
 export const BarChart: React.FC<BarChartProps> = ({ categories, series, categoryColors, unit, ariaLabel, height = 300 }) => {
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(640);
-  const [hover, setHover] = useState<{ ci: number; x: number; y: number } | null>(null);
-
   // 親の幅に合わせて描き直す（文字の大きさを保つため、viewBox で縮めない）
-  // 最初の描画の前にその場で1回測り、その後の変化は ResizeObserver で追う
-  useLayoutEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    if (el.clientWidth > 0) setWidth(el.clientWidth);
-    const ro = new ResizeObserver((entries) => {
-      const w = Math.floor(entries[0].contentRect.width);
-      if (w > 0) setWidth(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const { ref: wrapRef, width } = useContainerWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<{ ci: number; x: number; y: number } | null>(null);
 
   const plotW = Math.max(100, width - MARGIN.left - MARGIN.right);
   const bandW = plotW / categories.length;

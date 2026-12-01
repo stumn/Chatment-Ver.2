@@ -1,5 +1,6 @@
 const { User, Room } = require('./db');
 const { getSnapshot, applyUpdate } = require('./snapshot-manager');
+const { groupIndexOfRatio } = require('./summary');
 
 // ─── 仕切り位置の集計・配信設定 ───
 const NUM_BANDS = 16;
@@ -23,6 +24,27 @@ function getBandCounts(docId) {
     }
   }
   return bands;
+}
+
+/**
+ * 今の分布（スナップショット用）。丸の共有と同じ人たち（PC表示の人）を数える。
+ * bands: 16の帯ごとの人数、groups: 5グループごとの人数
+ */
+function getLiveDistribution(docId) {
+  const groups = [0, 0, 0, 0, 0];
+  for (const item of ratioMemory.values()) {
+    if (item.docId === docId && typeof item.ratio === 'number') {
+      groups[groupIndexOfRatio(Math.max(0, Math.min(1, item.ratio)))]++;
+    }
+  }
+  return { bands: getBandCounts(docId), groups };
+}
+
+/** 仕切りの位置の記録があるルームの一覧 */
+function listRatioDocIds() {
+  const ids = new Set();
+  for (const item of ratioMemory.values()) if (item.docId) ids.add(item.docId);
+  return [...ids];
 }
 
 function getRatios(docId) {
@@ -409,4 +431,4 @@ function registerSocketHandlers(io, helpers) {
   });
 }
 
-module.exports = { registerSocketHandlers };
+module.exports = { registerSocketHandlers, getLiveDistribution, listRatioDocIds };

@@ -12,6 +12,7 @@
   --sum-doc-only: #1d4ed8;
   --sum-series-chat: #e8793a;
   --sum-series-doc: #3b82f6;
+  --sum-heat: #7c3aed; /* ヒートマップ（1色の濃淡） */
 }
 
 [data-theme="dark"] .summary-page {
@@ -22,6 +23,7 @@
   --sum-doc-only: #6c9eee;
   --sum-series-chat: #e0713a;
   --sum-series-doc: #5b8fe8;
+  --sum-heat: #b794f6;
 }
 
 .summary-page {
@@ -226,3 +228,120 @@
   .summary-page { padding: var(--space-lg) 16px; }
   .summary-card { padding: var(--space-lg); }
 }
+
+/* ─── 時間の流れ・スナップショット ─── */
+.summary-empty {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.summary-warning {
+  margin: 0 0 var(--space-md);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: var(--bg-tertiary);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+/* ヒートマップ */
+.heatmap__bg { fill: var(--bg-tertiary); fill-opacity: 0.45; }
+.heatmap__focus { fill: none; stroke: var(--text-primary); stroke-width: 1.5; pointer-events: none; }
+.heatmap__legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+.heatmap__ramp {
+  width: 120px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--sum-heat) 15%, transparent), var(--sum-heat));
+}
+
+/* 割合の推移・個人の推移のツールチップの補足 */
+.share-trend__tooltip-foot {
+  margin-top: 4px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+.person-timeline .bar-chart__tooltip { white-space: normal; max-width: 280px; }
+.person-timeline__name { fill: var(--text-primary); font-size: 12px; }
+
+/* スナップショット */
+.snapshot-panel__save {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-md);
+}
+.snapshot-panel__save input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+.snapshot-panel__save button {
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary);
+  color: #fff;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.snapshot-panel__save button:disabled { opacity: 0.6; cursor: default; }
+.snapshot-panel__message { margin: 0 0 var(--space-md); font-size: var(--font-size-sm); }
+.snapshot-panel__message.is-ok { color: var(--text-primary); }
+.snapshot-panel__message.is-error { color: var(--color-danger); }
+
+.snapshot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-md); }
+.snapshot-item {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+.snapshot-item__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--font-size-sm);
+}
+.snapshot-item__time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.snapshot-item__badge {
+  font-size: var(--font-size-xs);
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-medium);
+  color: var(--text-secondary);
+}
+.snapshot-item__badge--auto { border-style: dashed; }
+.snapshot-item__text { color: var(--text-secondary); flex: 1 1 auto; min-width: 0; }
+.snapshot-item__total { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.snapshot-item__bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  margin: 8px 0 6px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.snapshot-item__bar span { display: block; min-width: 2px; }
+.snapshot-item__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+.snapshot-item__counts > span { display: inline-flex; align-items: center; gap: 4px; }

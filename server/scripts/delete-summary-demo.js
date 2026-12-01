@@ -8,20 +8,21 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const mongoose = require('mongoose');
-const { Room, UserActionLog, SystemLog, DocumentSnapshot, User } = require('../db');
+const { Room, UserActionLog, SystemLog, DocumentSnapshot, User, SummarySnapshot } = require('../db');
 
 const DEMO_DOC_ID = 'demo-summary';
 
 /** デモのデータを消す（接続済みであること）。消した件数を返す */
 async function deleteDemo() {
   const filter = { docId: DEMO_DOC_ID }; // ← 消す対象はこのIDだけ
-  const [rooms, actions, systems, snaps, users] = await Promise.all([
+  const [rooms, actions, systems, snaps, users, summarySnaps] = await Promise.all([
     Room.deleteMany(filter),
     UserActionLog.deleteMany(filter),
     SystemLog.deleteMany(filter),
     DocumentSnapshot.deleteMany(filter),
     // デモのルームに実際に入った人がいれば、その人の入室履歴からも外す
     User.updateMany({ 'rooms.docId': DEMO_DOC_ID }, { $pull: { rooms: { docId: DEMO_DOC_ID } } }),
+    SummarySnapshot.deleteMany(filter),
   ]);
   return {
     rooms: rooms.deletedCount,
@@ -29,6 +30,7 @@ async function deleteDemo() {
     systemLogs: systems.deletedCount,
     snapshots: snaps.deletedCount,
     usersUpdated: users.modifiedCount,
+    summarySnapshots: summarySnaps.deletedCount,
   };
 }
 

@@ -154,3 +154,60 @@ test('computeSummary：人数・投稿・注記と、日ごとの期間', () => 
   const json = JSON.stringify(all);
   for (const name of ['chatter', 'writer', 'phone', 'ghost', 'nextday']) assert.ok(!json.includes(name));
 });
+
+// ─── 時間の流れ ───
+const { computeTimeline, chooseBinMs, bandIndexOfRatio } = require('../summary');
+
+test('帯の番号（上端=チャット100% が 0、16本）', () => {
+  assert.equal(bandIndexOfRatio(0), 0);
+  assert.equal(bandIndexOfRatio(0.5), 8);
+  assert.equal(bandIndexOfRatio(1), 15);
+});
+
+test('区切りの長さは60本前後になるように選ぶ', () => {
+  assert.equal(chooseBinMs(90 * MIN), 2 * MIN); // 90分 → 2分ごと
+  assert.equal(chooseBinMs(8 * 60 * MIN), 10 * MIN); // 8時間 → 10分ごと
+});
+
+test('computeTimeline：区切りごとの平均人数と、管理者用の個人の推移', () => {
+  // 10:00〜10:20 に a がチャットだけ、10:00〜10:10 に b が半々、10:10〜10:20 に b がスマホ
+  const actionLogs = [
+    state('a', 0, 0.0),
+    state('b', 0, 0.5),
+    state('b', 10, 0, 'mobile', 'chat'),
+    { type: 'chat', author: 'a', timestamp: at(3), targetId: 'chat-1' },
+  ];
+  const systemLogs = [disconnect('a', 20), disconnect('b', 20)];
+  const now = T0 + 24 * 60 * MIN;
+  const tl = computeTimeline({ actionLogs, systemLogs, period: '2026-11-29', now, includePeople: true });
+  assert.equal(tl.binMs, MIN); // 20分 → 1分ごと
+  assert.equal(tl.bins.length, 20);
+  assert.deepEqual(tl.bins[0].groups, [1, 0, 1, 0, 0]); // 最初の1分：a と b
+  assert.deepEqual(tl.bins[15].groups, [1, 0, 0, 0, 0]); // b はスマホへ
+  assert.equal(tl.bins[15].mobile, 1);
+  assert.equal(tl.bins[0].bands[0], 1); // a は一番上の帯
+  assert.equal(tl.bins[0].bands[8], 1); // b は真ん中の帯
+  const a = tl.people.find((p) => p.name === 'a');
+  assert.equal(a.group, 0);
+  assert.equal(a.chatPosts, 1);
+  const b = tl.people.find((p) => p.name === 'b');
+  assert.deepEqual(b.segments.map((s) => [s.device, s.group]), [['desktop', 2], ['mobile', null]]);
+
+  // includePeople が false なら名前を返さない
+  const pub = computeTimeline({ actionLogs, systemLogs, period: '2026-11-29', now });
+  assert.equal(pub.people, undefined);
+  assert.ok(!JSON.stringify(pub).includes('"a"'));
+});
+
+test('computeTimeline：区切りの途中で始まる区間は、いた時間の分だけ数える', () => {
+  // 10:00:30 から 10:02 まで（1分ごとの区切り）
+  const actionLogs = [{ ...state('a', 0, 0.0), timestamp: new Date(T0 + 30 * 1000) }];
+  const tl = computeTimeline({ actionLogs, systemLogs: [disconnect('a', 2)], period: '2026-11-29', now: T0 + 60 * MIN });
+  assert.deepEqual(tl.bins.map((b) => b.groups[0]), [0.5, 1]);
+});
+
+test('computeTimeline：その日に誰もいなければ空', () => {
+  const tl = computeTimeline({ actionLogs: [state('a', 0, 0)], systemLogs: [disconnect('a', 5)], period: '2026-12-25', now: T0 + 60 * MIN });
+  assert.equal(tl.range, null);
+  assert.deepEqual(tl.bins, []);
+});

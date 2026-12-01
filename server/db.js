@@ -75,6 +75,21 @@ const userActionLogSchema = new mongoose.Schema({
 });
 const UserActionLog = mongoose.model('UserActionLog', userActionLogSchema);
 
+// サマリーのスナップショット：ある瞬間の仕切りの分布（人数だけ。名前は持たない）
+const summarySnapshotSchema = new mongoose.Schema({
+  docId: { type: String, required: true, index: true },
+  roomId: { type: String },
+  createdAt: { type: Date, default: Date.now, index: true },
+  source: { type: String, enum: ['manual', 'auto'], required: true },
+  note: { type: String, default: '' },          // 手動のときのメモ
+  reason: { type: String, default: '' },        // 自動のときの理由
+  bands: [{ type: Number }],                    // 16の帯ごとの人数（上端=チャット100%）
+  groups: [{ type: Number }],                   // 5グループごとの人数
+  total: { type: Number, default: 0 },
+  change: { type: Number, default: null },      // 自動のとき：前の分布からの変化量（0〜1）
+});
+const SummarySnapshot = mongoose.model('SummarySnapshot', summarySnapshotSchema);
+
 
 async function connectDB() {
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/compact-chatment';
@@ -87,4 +102,4 @@ async function connectDB() {
   }
 }
 
-module.exports = { connectDB, DocumentSnapshot, User, Room, SystemLog, UserActionLog };
+module.exports = { connectDB, DocumentSnapshot, User, Room, SystemLog, UserActionLog, SummarySnapshot };

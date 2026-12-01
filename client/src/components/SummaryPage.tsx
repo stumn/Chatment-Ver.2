@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import '../../styles/summary.css';
 import { BarChart, type BarCategory } from './summary/BarChart';
+import { Heatmap } from './summary/Heatmap';
+import { ShareTrendChart } from './summary/ShareTrendChart';
+import { PersonTimeline } from './summary/PersonTimeline';
+import { SnapshotPanel } from './summary/SnapshotPanel';
+import { GROUP_COLOR_BY_KEY, type SnapshotItem, type TimelineData } from './summary/common';
 
 /**
  * ルームのサマリー画面（/?view=summary#<docId>）
@@ -33,24 +38,22 @@ interface SummaryData {
   generatedAt: string;
 }
 
-/** グループごとの色（summary.css の変数。ライト／ダークで値が変わる） */
-const GROUP_COLORS: Record<string, string> = {
-  'chat-only': 'var(--sum-chat-only)',
-  'chat-more': 'var(--sum-chat-more)',
-  half: 'var(--sum-half)',
-  'doc-more': 'var(--sum-doc-more)',
-  'doc-only': 'var(--sum-doc-only)',
-};
 
 /** 'YYYY-MM-DD' → '11/29' */
 const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ docId, isAdmin }) => {
-  const [period, setPeriod] = useState<string>('all');
+  // URL の ?day=YYYY-MM-DD で、最初に開く期間を指定できる（日付つきのリンクを共有するため）
+  const [period, setPeriod] = useState<string>(() => {
+    const d = new URLSearchParams(window.location.search).get('day');
+    return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : 'all';
+  });
   const [data, setData] = useState<SummaryData | null>(null);
   const [days, setDays] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [timeline, setTimeline] = useState<TimelineData | null>(null);
+  const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
 
   // ルーム画面と同じテーマ（ライト／ダーク）を使う
   useEffect(() => {
@@ -65,7 +68,13 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     try {
       const params = new URLSearchParams({ day: p });
       if (isAdmin) params.set('admin', 'true');
-      const res = await fetch(`/api/rooms/${encodeURIComponent(docId)}/summary?${params}`);
+      const base = `/api/rooms/${encodeURIComponent(docId)}/summary`;
+      // 集計・時間の流れ（日を選んだときだけ）・スナップショットを、同時に取りに行く
+      const [res, tlRes, snapRes] = await Promise.all([
+        fetch(`${base}?${params}`),
+        p === 'all' ? Promise.resolve(null) : fetch(`${base}/timeline?${params}`),
+        fetch(`${base}/snapshots?${params}`),
+      ]);
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         if (res.status === 404) throw new Error('指定されたルームが見つかりません。');
@@ -74,6 +83,8 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
       const json = (await res.json()) as SummaryData;
       setData(json);
       setDays(json.days);
+      setTimeline(tlRes && tlRes.ok ? ((await tlRes.json()) as TimelineData) : null);
+      setSnapshots(snapRes.ok ? ((await snapRes.json()).snapshots as SnapshotItem[]) : []);
       setError(null);
     } catch (e: any) {
       setError(e.message || 'エラーが発生しました。');
@@ -84,6 +95,25 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   }, [docId, isAdmin]);
 
   useEffect(() => { void load(period); }, [load, period]);
+
+  /** スナップショットを保存する（管理者だけ）。失敗したらエラーの文を返す */
+  const saveSnapshot = useCallback(async (note: string): Promise<string | null> => {
+    try {
+      const res = await fetch(`/api/rooms/${encodeURIComponent(docId)}/summary/snapshots?admin=true`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        return body?.error || '保存に失敗しました。';
+      }
+      await load(period);
+      return null;
+    } catch {
+      return '保存に失敗しました。';
+    }
+  }, [docId, load, period]);
 
   if (error) {
     return (
@@ -136,7 +166,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               <BarChart
                 categories={categories}
                 series={[{ key: 'people', name: '人数', values: data.groups.map((g) => g.people) }]}
-                categoryColors={data.groups.map((g) => GROUP_COLORS[g.key])}
+                categoryColors={data.groups.map((g) => GROUP_COLOR_BY_KEY[g.key])}
                 unit="人"
                 ariaLabel="参加者の画面の比率ごとの人数"
               />
@@ -169,6 +199,67 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 <li>グループは、投稿した人の画面の比率（グラフ1と同じ分け方）で決めています。</li>
                 <li>比率が分からない人の投稿：チャット{n.unknownPosts.chat}件、ドキュメント{n.unknownPosts.doc}件（グラフには含めていません）</li>
                 <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>
+              </ul>
+            </section>
+
+            {/* 時間の流れ（日を選んだときだけ） */}
+            {period === 'all' ? (
+              <section className="summary-card">
+                <h2>時間の流れ</h2>
+                <p className="summary-empty">日ごとの期間（1日目・2日目…）を選ぶと、仕切り位置のヒートマップと、5グループの割合の推移を表示します。</p>
+              </section>
+            ) : timeline && timeline.range ? (
+              <>
+                <section className="summary-card">
+                  <h2>仕切り位置のヒートマップ</h2>
+                  <p className="summary-card__sub">
+                    横が時刻、縦が仕切りの位置（16の帯）。色が濃いほど、その位置に多くの人がいました（{Math.round(timeline.binMs / 60000)}分ごとの平均人数）
+                  </p>
+                  <Heatmap data={timeline} />
+                  <ul className="summary-notes">
+                    <li>上ほどチャットの画面が広く、下ほどドキュメントの画面が広い状態です。</li>
+                    <li>スマホの人と、比率が分からない時間は含めていません。</li>
+                  </ul>
+                </section>
+
+                <section className="summary-card">
+                  <h2>5グループの割合の推移</h2>
+                  <p className="summary-card__sub">{Math.round(timeline.binMs / 60000)}分ごとに、比率が分かる参加者の中で各グループが占めた割合</p>
+                  <ShareTrendChart data={timeline} />
+                  <ul className="summary-notes">
+                    <li>グループの分け方はグラフ1と同じです（その時間にいた位置で分けています）。</li>
+                    <li>棒にマウスを乗せると、その時間の平均人数と、スマホ・比率不明の人数も見られます。</li>
+                  </ul>
+                </section>
+
+                {isAdmin && timeline.people && (
+                  <section className="summary-card">
+                    <h2>個人の推移（管理者のみ）</h2>
+                    <p className="summary-card__sub">1人1行。時間ごとに、どのグループの画面配分だったかを色で表しています</p>
+                    <p className="summary-warning">ログイン名が表示されます。このページのURL（admin=true 付き）は、参加者に共有しないでください。</p>
+                    <PersonTimeline data={timeline} />
+                    <ul className="summary-notes">
+                      <li>斜線＝スマホ、薄い灰色＝比率が分からない時間です。</li>
+                    </ul>
+                  </section>
+                )}
+              </>
+            ) : (
+              <section className="summary-card">
+                <h2>時間の流れ</h2>
+                <p className="summary-empty">この日は、時間の流れを表示できる記録がありません。</p>
+              </section>
+            )}
+
+            {/* スナップショット */}
+            <section className="summary-card">
+              <h2>スナップショット</h2>
+              <p className="summary-card__sub">ある瞬間の、仕切りの位置の分布（5グループの人数）を保存したものです</p>
+              <SnapshotPanel snapshots={snapshots} isAdmin={isAdmin} onSave={saveSnapshot} />
+              <ul className="summary-notes">
+                <li>手動：管理者が「今の分布を保存」を押した瞬間の分布です。</li>
+                <li>自動：分布が大きく変わり（変化量30%以上）、その状態が続いたときに自動で保存します。自動の保存どうしは3分以上空けます。</li>
+                <li>保存されるのは、その時点で仕切りを使っていたPC表示の人の数だけです（名前は保存しません）。</li>
               </ul>
             </section>
           </div>
