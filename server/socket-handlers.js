@@ -140,6 +140,60 @@ function scheduleEmitRatioBands(io, docId) {
   }
 }
 
+// ─── 編集中のブロック ───
+// 「誰がどのブロックを編集中か」はサーバーだけが知っていればよく、ほかの参加者には一切配らない。
+// 同じブロックを編集しようとした本人にだけ、「ほかの人が編集中かどうか」を返事する。
+// （周りに編集中であることを見せないための設計。カーソル表示などはしない）
+const EDIT_IDLE_MS = 60 * 1000; // この時間、操作がなければ編集中を解除したとみなす
+const MAX_BLOCK_ID_LENGTH = 200;
+// docId -> Map(blockId -> { socketId, lastActive })
+const editingBlocks = new Map();
+
+function isValidBlockId(blockId) {
+  return typeof blockId === 'string' && blockId.length > 0 && blockId.length <= MAX_BLOCK_ID_LENGTH;
+}
+
+/** ほかの人が、操作が途切れずに編集中か */
+function isHeldByOther(entry, socketId, now) {
+  return !!entry && entry.socketId !== socketId && now - entry.lastActive <= EDIT_IDLE_MS;
+}
+
+/** このソケットが押さえている編集中の記録を解除する（exceptBlockId 以外） */
+function releaseEditing(socket, exceptBlockId = null) {
+  if (!socket.editingBlockIds || !socket.editingDocId) return;
+  const map = editingBlocks.get(socket.editingDocId);
+  for (const blockId of socket.editingBlockIds) {
+    if (blockId === exceptBlockId) continue;
+    if (map && map.get(blockId)?.socketId === socket.id) map.delete(blockId);
+    socket.editingBlockIds.delete(blockId);
+  }
+  if (map && map.size === 0) editingBlocks.delete(socket.editingDocId);
+}
+
+/**
+ * ブロックの編集中を記録する。ほかの人が編集中なら記録せず false を返す。
+ * 1人が同時に編集するのは1ブロックだけなので、ほかに押さえていたブロックは解除する。
+ */
+function claimEditing(socket, blockId) {
+  const docId = socket.docId;
+  if (socket.editingDocId && socket.editingDocId !== docId) releaseEditing(socket);
+  const now = Date.now();
+  if (isHeldByOther(editingBlocks.get(docId)?.get(blockId), socket.id, now)) return false;
+  // 先に、ほかに押さえていたブロックを解除する。
+  // （解除で記録が空になると入れ物ごと片付けられるので、入れ物はそのあとで取り出す）
+  releaseEditing(socket, blockId);
+  let map = editingBlocks.get(docId);
+  if (!map) {
+    map = new Map();
+    editingBlocks.set(docId, map);
+  }
+  map.set(blockId, { socketId: socket.id, lastActive: now });
+  socket.editingDocId = docId;
+  socket.editingBlockIds = socket.editingBlockIds || new Set();
+  socket.editingBlockIds.add(blockId);
+  return true;
+}
+
 function registerSocketHandlers(io, helpers) {
   const { saveSystemLog, saveUserActionLog } = helpers;
 
@@ -420,8 +474,37 @@ function registerSocketHandlers(io, helpers) {
       if (socket.docId) queueMobilePanel(socket);
     });
 
+    // ブロックの編集を始めた（入力欄に入った）。返事は本人にだけ返す。
+    // occupied: true なら、ほかの人がそのブロックを編集中（誰かは伝えない）。
+    socket.on('edit-begin', (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const blockId = payload?.blockId;
+      if (!socket.docId || !isValidBlockId(blockId)) return reply({ occupied: false });
+      reply({ occupied: !claimEditing(socket, blockId) });
+    });
+
+    // 編集を続けている（入力やキー操作のたびに、間引いて届く）。
+    // 先に編集していた人が離れたあとなら、ここで編集中を引き継ぐ。
+    socket.on('edit-active', (payload) => {
+      const blockId = payload?.blockId;
+      if (!socket.docId || !isValidBlockId(blockId)) return;
+      claimEditing(socket, blockId);
+    });
+
+    // 編集を終えた（入力欄から離れた）
+    socket.on('edit-end', (payload) => {
+      const blockId = payload?.blockId;
+      if (!isValidBlockId(blockId) || !socket.editingBlockIds?.has(blockId)) return;
+      const map = editingBlocks.get(socket.editingDocId);
+      if (map && map.get(blockId)?.socketId === socket.id) map.delete(blockId);
+      socket.editingBlockIds.delete(blockId);
+      if (map && map.size === 0) editingBlocks.delete(socket.editingDocId);
+    });
+
     socket.on('disconnect', async (reason) => {
       console.log(`[WS] Client disconnected: ${socket.id}, reason: ${reason}`);
+      // 接続が切れたら、編集中の記録はすぐ解除する
+      releaseEditing(socket);
       // 1秒待ちの途中で切れた場合も、最後の比率を取りこぼさないよう保存する
       if (socket.ratioLog?.timer) {
         clearTimeout(socket.ratioLog.timer);

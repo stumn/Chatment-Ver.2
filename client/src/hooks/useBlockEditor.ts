@@ -1,6 +1,8 @@
 import { useRef, useCallback } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
+import type { EditBase } from '../loro/schema';
+import { useEditHold } from './useEditHold';
 import { useCautiousPermission } from './useCautiousPermission';
 import { useBlockLoroSync } from './useBlockLoroSync';
 import { useEditorKeystrokes } from './useEditorKeystrokes';
@@ -33,11 +35,13 @@ export function useBlockEditor({
   onAfterEdit,
 }: UseBlockEditorProps) {
   const contentRef = useRef<HTMLDivElement>(null);
+  // 編集を始めた時点の記録（同時編集で、ほかの人の変更を消さずに合わせて保存するため）
+  const editBaseRef = useRef<EditBase | null>(null);
 
   // 1. 関心の分離: 慎重モードパーミッション管理
   const {
     isCanceledRef,
-    requestCautiousEditAsync,
+    requestCautiousEditAsync: rawRequestCautiousEditAsync,
     resetPermission,
   } = useCautiousPermission({
     contentRef,
@@ -45,6 +49,15 @@ export function useBlockEditor({
     node,
     currentAuthorInfo,
   });
+
+  // 編集中をいつまで押さえておくか（慎重モードの確認中も、ほかの人には「編集中」と伝える）
+  const editHold = useEditHold(node.blockId || '');
+  const { holdWhileConfirming } = editHold;
+  const requestCautiousEditAsync = useCallback(
+    (actionLabel: string, afterState?: Parameters<typeof rawRequestCautiousEditAsync>[1]) =>
+      holdWhileConfirming(() => rawRequestCautiousEditAsync(actionLabel, afterState)),
+    [holdWhileConfirming, rawRequestCautiousEditAsync],
+  );
 
   // 2. 関心の分離: Loro CRDT ドキュメント書き込み・同期
   const {
@@ -66,6 +79,7 @@ export function useBlockEditor({
     onAfterEdit,
     requestCautiousEditAsync,
     contentRef,
+    editBaseRef,
   });
 
   // 3. 関心の分離: キーボード入力・イベントハンドリング
@@ -99,6 +113,8 @@ export function useBlockEditor({
     contentRef,
     isCanceledRef,
     resetPermission,
+    editBaseRef,
+    editHold,
   });
 
   const setBlockStyle = useCallback(
@@ -110,6 +126,7 @@ export function useBlockEditor({
 
   return {
     contentRef,
+    editBaseRef,
     isDraggable,
     setIsDraggable,
     isFocused,

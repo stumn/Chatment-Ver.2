@@ -1,8 +1,11 @@
-import { useState, useRef, useCallback, useEffect, type RefObject } from 'react';
+import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR } from '../loro/schema';
-import { emitUserAction } from '../loro/sync-client';
+import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, type EditBase } from '../loro/schema';
+import { emitUserAction, requestEditBegin, notifyEditActive } from '../loro/sync-client';
+import { showEditNotice } from '../utils/editNotice';
+import type { useEditHold } from './useEditHold';
+import { isSameAuthor } from '../utils/authorMatch';
 
 interface UseEditorKeystrokesProps {
   doc: LoroDoc | null;
@@ -22,6 +25,10 @@ interface UseEditorKeystrokesProps {
   contentRef: RefObject<HTMLDivElement | null>;
   isCanceledRef: React.MutableRefObject<boolean>;
   resetPermission: () => void;
+  /** 編集を始めた時点の記録（ほかの人の同時編集と合わせて保存するため） */
+  editBaseRef: MutableRefObject<EditBase | null>;
+  /** 編集中をいつまで押さえておくか（入力中・保存中・慎重モードの確認中） */
+  editHold: ReturnType<typeof useEditHold>;
 }
 
 export function useEditorKeystrokes({
@@ -42,11 +49,22 @@ export function useEditorKeystrokes({
   contentRef,
   isCanceledRef,
   resetPermission,
+  editBaseRef,
+  editHold,
 }: UseEditorKeystrokesProps) {
+  const { acquire: acquireEditHold, release: releaseEditHold, confirmingRef } = editHold;
+  // 入力欄に入っている分の「編集中」を押さえているか
+  const focusHoldRef = useRef(false);
   const [isDraggable, setIsDraggable] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
+  // 確認画面から戻ってこなかったかを後で確かめるときに使う（最新の値を読むため ref にも持つ）
+  const isFocusedRef = useRef(false);
+  isFocusedRef.current = isFocused;
   const isApplyingHashtagRef = useRef(false);
   const pendingCaretPosRef = useRef<number | null>(null);
+  // 入力欄に入るたびに増やす番号。サーバーの返事が届いたときに、まだ同じ編集の途中かを確かめる
+  const focusSessionRef = useRef(0);
+  const blockId = node.blockId || '';
 
   const isChat = node.type === 'chat';
   const blockIndent = node.indent || 0;
@@ -148,9 +166,73 @@ export function useEditorKeystrokes({
     }
   }, [index]);
 
+  /**
+   * ケース1：空の行をほかの人が編集中だった。
+   * すぐ下に新しい行を作って、そちらに書き込んでもらう（書きかけの文字があれば一緒に移す）。
+   */
+  const redirectToNewBlockBelow = useCallback(() => {
+    if (!doc) return;
+    const typed = contentRef.current?.textContent || '';
+    if (contentRef.current) contentRef.current.textContent = '';
+    // この行には何も書かなかったことにする（入力欄から離れたときに保存されないように）
+    editBaseRef.current = captureEditBase(doc, index);
+
+    const nextEmphasis = defaultEmphasis === 'h1' ? 0 : (defaultEmphasis as number);
+    const hasTyped = typed.replace(/[\s　]+/g, '').length > 0;
+    insertDocNodeAfter(doc, index, typed, hasTyped ? currentAuthorInfo : EMPTY_AUTHOR, nextEmphasis, node.indent || 0);
+    onAfterEdit();
+    showEditNotice('ほかの人がこの行に書き込み中のため、すぐ下に新しい行を作りました。こちらに書き込めます。');
+
+    setTimeout(() => {
+      const nextContent = document
+        .getElementById(`doc-block-${index + 1}`)
+        ?.querySelector('.doc-block__content') as HTMLElement | null;
+      if (!nextContent) return;
+      nextContent.focus();
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(nextContent);
+      range.collapse(false); // 移した文字の後ろにカーソルを置く
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }, 50);
+  }, [doc, index, defaultEmphasis, currentAuthorInfo, node.indent, onAfterEdit, contentRef, editBaseRef]);
+
   const handleFocus = useCallback(() => {
     const wasFocused = isFocused;
     setIsFocused(true);
+    // 入力欄に戻ってきたら、前回のキャンセルの記録は消す。
+    // （以前は一度キャンセルすると記録が残り続け、その行では離れても保存されなくなっていた）
+    isCanceledRef.current = false;
+
+    if (!wasFocused && !focusHoldRef.current) {
+      focusHoldRef.current = true;
+      acquireEditHold();
+    }
+
+    if (!wasFocused && doc) {
+      // 編集を始めた時点を記録する（保存のときに、ほかの人の変更と合わせるため）。
+      // 慎重モードの確認画面から戻ってきただけのときは、編集が続いている扱い（wasFocused が true）
+      // なので、ここには来ない。
+      editBaseRef.current = captureEditBase(doc, index);
+
+      // ほかの人がこの行を編集中か、本人だけがサーバーに問い合わせる（周りには伝わらない）
+      if (blockId) {
+        const session = ++focusSessionRef.current;
+        const wasEmpty = (loroText?.toString() ?? node.content ?? '').replace(/[\s　]+/g, '').length === 0;
+        requestEditBegin(blockId).then((occupied) => {
+          if (!occupied) return;
+          // 返事が届く前にこの行から離れていたら、何もしない
+          if (session !== focusSessionRef.current || document.activeElement !== contentRef.current) return;
+          if (wasEmpty) {
+            redirectToNewBlockBelow();
+          } else {
+            // ケース2：すでに文章がある行をほかの人が編集中。本人にだけ知らせ、そのまま編集できる
+            showEditNotice('ほかの人がこの行を編集中です。そのまま書き換えられますが、内容が混ざることがあります。');
+          }
+        });
+      }
+    }
 
     if (!wasFocused && blockHeading === 'h1') {
       const range = getSelectionRange();
@@ -162,17 +244,60 @@ export function useEditorKeystrokes({
         });
       }
     }
-  }, [isFocused, blockHeading, node.content, getSelectionRange, setCaretAt]);
+  }, [isFocused, blockHeading, node.content, getSelectionRange, setCaretAt, doc, index, blockId, loroText, contentRef, editBaseRef, redirectToNewBlockBelow, acquireEditHold, isCanceledRef]);
+
+  /** 入力欄から本当に離れたときの処理（保存し、終わったら「編集を終えた」と伝える） */
+  const finishEditing = useCallback(() => {
+    setIsFocused(false);
+    focusSessionRef.current++;
+
+    // 「編集を終えた」とサーバーに伝えるのは、保存（慎重モードの確認を含む）が終わってから。
+    // 確認中にほかの人がこの行を開いても、「ほかの人が編集中です」と伝わるようにするため。
+    acquireEditHold();
+    if (focusHoldRef.current) {
+      focusHoldRef.current = false;
+      releaseEditHold();
+    }
+    resetPermission();
+    if (isCanceledRef.current) {
+      releaseEditHold();
+      return;
+    }
+    Promise.resolve(saveContentAndHeadingOnBlur()).finally(releaseEditHold);
+  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef, acquireEditHold, releaseEditHold]);
+
+  /**
+   * 確認画面が閉じたあと、入力欄にカーソルが戻ってきたかを確かめる。
+   * 戻ってこなかったとき（行が別の理由で使えなくなった等）だけ、離れたときの処理をする。
+   */
+  const checkReturnFromConfirm = useCallback(() => {
+    if (confirmingRef.current > 0) {
+      setTimeout(checkReturnFromConfirm, 200);
+      return;
+    }
+    setTimeout(() => {
+      if (isFocusedRef.current && document.activeElement !== contentRef.current) {
+        finishEditing();
+      }
+    }, 500);
+  }, [confirmingRef, contentRef, finishEditing]);
 
   const handleBlur = useCallback(() => {
-    setIsFocused(false);
-    resetPermission();
-    if (isCanceledRef.current) return;
-    saveContentAndHeadingOnBlur();
-  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef]);
+    // Tab・Enter などのキー操作で慎重モードの確認画面が開き、そちらにカーソルを取られただけなら、
+    // 編集はまだ続いている。保存も「編集を終えた」の連絡もせず、画面もそのままにする。
+    // （以前はここで保存しようとして2つ目の確認画面がキャンセル扱いになり、
+    //   保存前の入力が画面から消えていた。確認後はカーソルが入力欄に戻ってくる）
+    if (confirmingRef.current > 0) {
+      setTimeout(checkReturnFromConfirm, 200);
+      return;
+    }
+    finishEditing();
+  }, [confirmingRef, checkReturnFromConfirm, finishEditing]);
 
   const handleInput = useCallback(() => {
     if (!doc) return;
+    // 編集を続けていることを伝える（15秒に1回まで）。1分間操作がなければ編集中は解除される
+    if (blockId) notifyEditActive(blockId);
 
     if (!isLastInDoc) return;
     const currentText = contentRef.current?.textContent || '';
@@ -181,9 +306,10 @@ export function useEditorKeystrokes({
       insertDocNodeAfter(doc, index, '', EMPTY_AUTHOR, nextEmphasis);
       onAfterEdit();
     }
-  }, [doc, isLastInDoc, index, defaultEmphasis, onAfterEdit, contentRef]);
+  }, [doc, isLastInDoc, index, defaultEmphasis, onAfterEdit, contentRef, blockId]);
 
   const handleKeyDown = useCallback(async (e: React.KeyboardEvent) => {
+    if (blockId) notifyEditActive(blockId);
     const textContent = contentRef.current?.textContent || '';
     const srCheck = getSelectionRange();
     const isAtStart = srCheck
@@ -223,7 +349,7 @@ export function useEditorKeystrokes({
               const cleanedText = text.replace(/^[\s　\t]+/g, '');
               if (text !== cleanedText) {
                 contentRef.current.textContent = cleanedText;
-                updateDocContent(doc, index, cleanedText, currentAuthorInfo);
+                updateDocContent(doc, index, cleanedText, currentAuthorInfo, editBaseRef.current);
               }
             }
           }, 20);
@@ -265,7 +391,7 @@ export function useEditorKeystrokes({
               const cleanedText = text.replace(/^[\s　\t]+/g, '');
               if (text !== cleanedText) {
                 contentRef.current.textContent = cleanedText;
-                updateDocContent(doc, index, cleanedText, currentAuthorInfo);
+                updateDocContent(doc, index, cleanedText, currentAuthorInfo, editBaseRef.current);
               }
             }
           }, 20);
@@ -288,7 +414,7 @@ export function useEditorKeystrokes({
           loroMap.set('heading', null);
 
           const cleanedText = textContent.replace(/^[#＃]\s*/, '');
-          updateDocContent(doc, index, cleanedText, currentAuthorInfo);
+          updateDocContent(doc, index, cleanedText, currentAuthorInfo, editBaseRef.current);
           if (contentRef.current) {
             contentRef.current.textContent = cleanedText;
           }
@@ -410,6 +536,19 @@ export function useEditorKeystrokes({
         }))) {
           return;
         }
+      } else {
+        // 行末での Enter でも、文を書き換えていれば保存前に確認する。
+        // （以前は行末だと確認なしで保存され、慎重モードが働いていなかった）
+        const baseText = editBaseRef.current?.text ?? loroText?.toString() ?? node.content ?? '';
+        if (newText !== baseText) {
+          if (!(await requestCautiousEditAsync('テキストの編集', {
+            content: newText,
+            heading: /^[#＃]/.test(newText) ? 'h1' : null,
+          }))) {
+            // キャンセル：保存せず、行も増やさない。書いた文は画面に残し、続けて編集できる
+            return;
+          }
+        }
       }
 
       let isH1 = false;
@@ -429,14 +568,32 @@ export function useEditorKeystrokes({
       const textBeforeCursor = newText.substring(0, sCaretPos);
 
       if (doc) {
-        updateDocContent(doc, index, textBeforeCursor, currentAuthorInfo);
+        updateDocContent(doc, index, textBeforeCursor, currentAuthorInfo, editBaseRef.current);
+        // 入力中の行は画面を自動で描き直さないので、分割後の文をここで画面に反映する
+        // （反映しないと、入力欄から離れたときに分割前の文で保存し直してしまう）
+        if (contentRef.current) {
+          contentRef.current.textContent = textBeforeCursor;
+        }
 
         const nextIndent = currentIndent;
         const nextEmphasis = defaultEmphasis === 'h1' ? 0 : (defaultEmphasis as number);
         const hasSubstantialAfter = textAfterCursor.replace(/[\s　]+/g, '').length > 0;
-        const nextSubAuthor = hasSubstantialAfter ? currentAuthorInfo : null;
 
-        insertDocNodeAfter(doc, index, textAfterCursor, currentAuthorInfo, nextEmphasis, nextIndent, null, nextSubAuthor);
+        // 行を分けたとき、後ろ半分（新しい行）の所有者は「元の行の所有者」のままにする。
+        // 後ろ半分の文を書いたのは元の行の所有者なので、分けた人の行にはしない。
+        // 分けた人がほかの人なら、共同編集者として記録する（自分の行を分けた場合は付けない）。
+        // 行末での Enter は後ろ半分が空なので、新しい行の所有者は空のまま（insertDocNodeAfter が判断）。
+        const originalAuthor: AuthorInfo = {
+          displayName: (loroMap?.get('author') as string) || '',
+          realName: (loroMap?.get('authorRealName') as string) || (loroMap?.get('author') as string) || '',
+          userId: (loroMap?.get('authorUserId') as string) || '',
+        };
+        const hasOriginalAuthor = !!(originalAuthor.realName || originalAuthor.userId);
+        const isSplitByOwner = !hasOriginalAuthor || isSameAuthor(originalAuthor, currentAuthorInfo);
+        const nextMainAuthor = isSplitByOwner ? currentAuthorInfo : originalAuthor;
+        const nextSubAuthor = hasSubstantialAfter && !isSplitByOwner ? currentAuthorInfo : null;
+
+        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor);
         onAfterEdit();
         setTimeout(() => focusNextBlock(1), 50);
       }
@@ -496,7 +653,7 @@ export function useEditorKeystrokes({
         }
       }
     }
-  }, [doc, index, currentAuthorInfo, defaultEmphasis, onAfterEdit, moveUp, moveDown, focusNextBlock, getSelectionRange, setCaretAt, loroMap, blockIndent, requestCautiousEditAsync, isFirstInDoc, blockHeading, contentRef]);
+  }, [doc, index, currentAuthorInfo, defaultEmphasis, onAfterEdit, moveUp, moveDown, focusNextBlock, getSelectionRange, setCaretAt, loroMap, blockIndent, requestCautiousEditAsync, isFirstInDoc, blockHeading, contentRef, blockId, editBaseRef]);
 
   // DOM再描画やReactレンダリング直後にキャレット位置を復元するパトロール用Effect
   useEffect(() => {

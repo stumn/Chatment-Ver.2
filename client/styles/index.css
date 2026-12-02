@@ -358,6 +358,26 @@ body {
   border-bottom-color: #7a271a;
 }
 
+/* ─── Edit Notice（同時編集のお知らせ。本人の画面にだけ出る） ─── */
+
+.edit-notice-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+  color: var(--text-primary, #1c1917);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-medium);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+
 /* ─── Logout ─── */
 
 .logout-dialog__text {

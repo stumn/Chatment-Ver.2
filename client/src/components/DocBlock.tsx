@@ -208,13 +208,29 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
       );
   };
 
+  // 入力中の行は、まだ保存していない入力がある間、ほかの人の変更で画面を描き直さない。
+  // （描き直すと、保存前の入力が画面から消えてしまう。ほかの人の変更は、
+  //   入力欄から離れたときに自分の変更と合わせて保存され、その結果が表示される）
+  // lastRenderedTextRef: この部品が最後に画面に描いた文。画面の文がこれと違えば「保存前の入力がある」。
+  const lastRenderedTextRef = React.useRef<string | null>(null);
+  const displayedHtmlRef = React.useRef<string | null>(null);
+  const hasUnsavedTyping = (): boolean => {
+    const el = contentRef.current;
+    return !!el && isFocused && lastRenderedTextRef.current !== null && el.textContent !== lastRenderedTextRef.current;
+  };
+  if (displayedHtmlRef.current === null || !hasUnsavedTyping()) {
+    displayedHtmlRef.current = renderContentAsHTML();
+  }
+
   React.useEffect(() => {
-    if (contentRef.current) {
-      const html = renderContentAsHTML();
-      if (contentRef.current.innerHTML !== html) {
-        contentRef.current.innerHTML = html;
-      }
+    const el = contentRef.current;
+    if (!el) return;
+    if (hasUnsavedTyping()) return;
+    const html = renderContentAsHTML();
+    if (el.innerHTML !== html) {
+      el.innerHTML = html;
     }
+    lastRenderedTextRef.current = el.textContent;
   }, [isFocused, blockHeading, node.content]);
 
   return (
@@ -268,7 +284,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
           onBlur={readOnly ? undefined : handleBlur}
           onInput={readOnly ? undefined : handleInput}
           onKeyDown={readOnly ? undefined : handleKeyDown}
-          dangerouslySetInnerHTML={{ __html: renderContentAsHTML() }}
+          dangerouslySetInnerHTML={{ __html: displayedHtmlRef.current ?? '' }}
           style={{ cursor: readOnly ? 'default' : 'text', userSelect: 'text' }}
         />
       </div>

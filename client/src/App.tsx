@@ -11,6 +11,7 @@ import { DocPanel } from './components/DocPanel';
 import { ChatPanel } from './components/ChatPanel';
 import { ChatInput } from './components/ChatInput';
 import { GuideModal } from './components/GuideModal';
+import { EditNoticeToast } from './components/EditNoticeToast';
 import { OutlineSidebar } from './components/OutlineSidebar';
 import { ExportDialog } from './components/ExportDialog';
 import { ThemeCustomizationMenu } from './components/ThemeCustomizationMenu';
@@ -1104,6 +1105,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
         </div>
       </main>
       <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+      <EditNoticeToast />
     </div>
   );
 };

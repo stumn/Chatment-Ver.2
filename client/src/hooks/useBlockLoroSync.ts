@@ -1,7 +1,7 @@
-import { useCallback, type RefObject } from 'react';
+import { useCallback, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, moveNode, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR } from '../loro/schema';
+import { updateDocContent, moveNode, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
 import { emitUserAction } from '../loro/sync-client';
 
 interface UseBlockLoroSyncProps {
@@ -17,6 +17,8 @@ interface UseBlockLoroSyncProps {
   onAfterEdit: () => void;
   requestCautiousEditAsync: (actionLabel: string, afterState?: { content?: string; indent?: number; heading?: string | null; emphasis?: number; isDeleted?: boolean }) => Promise<boolean>;
   contentRef: RefObject<HTMLDivElement | null>;
+  /** 編集を始めた時点の記録（ほかの人の同時編集と合わせて保存するため） */
+  editBaseRef: MutableRefObject<EditBase | null>;
 }
 
 export function useBlockLoroSync({
@@ -32,18 +34,23 @@ export function useBlockLoroSync({
   onAfterEdit,
   requestCautiousEditAsync,
   contentRef,
+  editBaseRef,
 }: UseBlockLoroSyncProps) {
 
   const saveContentAndHeadingOnBlur = useCallback(async () => {
     if (!doc || !contentRef.current) return;
     const newText = contentRef.current.textContent || '';
     const currentText = loroMap?.get('content')?.toString() || node.content || '';
+    const base = editBaseRef.current;
 
     const isH1 = /^[#＃]/.test(newText);
     const currentHeading = (loroMap?.get('heading') as string | null) ?? (node.heading || null);
     const nextHeading = isH1 ? 'h1' : null;
 
-    const textChanged = newText !== currentText;
+    // 編集を始めた時点の記録があれば、それと比べて「自分が書き換えたか」を判断する。
+    // 自分は何も変えておらず、ほかの人の変更が届いただけなら、保存しない
+    // （以前は、画面に残っていた古い文で、ほかの人の変更を上書きしてしまっていた）。
+    const textChanged = base ? newText !== base.text : newText !== currentText;
     const headingChanged = nextHeading !== currentHeading;
 
     if (textChanged || headingChanged) {
@@ -71,10 +78,10 @@ export function useBlockLoroSync({
           loroMap.set('emphasis', 0);
         }
       }
-      updateDocContent(doc, index, newText, currentAuthorInfo);
+      updateDocContent(doc, index, newText, currentAuthorInfo, base);
       onAfterEdit();
     }
-  }, [doc, index, node, loroMap, onAfterEdit, currentAuthorInfo, contentRef, requestCautiousEditAsync]);
+  }, [doc, index, node, loroMap, onAfterEdit, currentAuthorInfo, contentRef, requestCautiousEditAsync, editBaseRef]);
 
   const moveUp = useCallback(() => {
     if (!doc || isFirstInDoc) return;
@@ -124,7 +131,7 @@ export function useBlockLoroSync({
     }
 
     if (nextText !== rawText) {
-      updateDocContent(doc, index, nextText, currentAuthorInfo);
+      updateDocContent(doc, index, nextText, currentAuthorInfo, editBaseRef.current);
       if (contentRef.current) {
         contentRef.current.textContent = nextText;
       }
@@ -210,7 +217,7 @@ export function useBlockLoroSync({
 
     const currentDocText = loroMap.get('content')?.toString() || '';
     if (nextText !== currentDocText) {
-      updateDocContent(doc, index, nextText, currentAuthorInfo);
+      updateDocContent(doc, index, nextText, currentAuthorInfo, editBaseRef.current);
     }
 
     const beforeStyle = currentStyle;

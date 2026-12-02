@@ -56,13 +56,21 @@ export function useCautiousPermission({
   ): Promise<boolean> => {
     if (!isCautiousMode) return true;
 
+    // 確認するのは「主著者がほかの人の行」だけ。自分が主著者の行・空の行は確認しない。
+    // 共同編集者になっていても、主著者がほかの人なら確認する（以前は一度反映すると、
+    // 共同編集者になったその行では二度と確認されなかった）。
+    // 確認は入力欄に入るたびに1回だけ。一度許可したら、入力欄から離れるまでは確認しない
+    // （hasEditPermissionRef は入力欄から離れたときに resetPermission で戻る）。
     const isFirstAuthor = isSameAuthor(blockAuthor, currentAuthorInfo);
-    const isSubAuthor = blockSubAuthors.some(sa => isSameAuthor(sa, currentAuthorInfo));
-    if (isFirstAuthor || isSubAuthor) return true;
+    if (isFirstAuthor) return true;
     if (!blockAuthor.displayName) return true; // 空ブロック
     if (hasEditPermissionRef.current) return true;
 
-    const subNames = blockSubAuthors.map(sa => sa.displayName).filter(Boolean);
+    // 確認画面に出す書き手の名前（共同編集者に自分が入っていても、自分の名前は出さない）
+    const subNames = blockSubAuthors
+      .filter(sa => !isSameAuthor(sa, currentAuthorInfo))
+      .map(sa => sa.displayName)
+      .filter(Boolean);
     const authorName = [blockAuthor.displayName, ...subNames].filter(Boolean).join('，');
 
     // 現在（編集前）のブロック情報 (DOM ではなく元の Loro node データから取得)

@@ -1,4 +1,4 @@
-import { LoroDoc, LoroMovableList, LoroMap, LoroText } from 'loro-crdt';
+import { LoroDoc, LoroMovableList, LoroMap, LoroText, type Frontiers } from 'loro-crdt';
 import type { StreamNode, StreamNodeWithIndex, EmphasisLevel, AuthorInfo } from '../types';
 import { emitUserAction } from './sync-client';
 import { isSameAuthor } from '../utils/authorMatch';
@@ -561,13 +561,69 @@ export function toggleEmojiReaction(
 
 
 /**
+ * 編集を始めた時点の記録。
+ * 保存するときに「その後ほかの人がこのブロックを変えたか」を判断し、
+ * 変えていたら、ほかの人の変更を消さずに自分の変更と合わせるために使う。
+ */
+export interface EditBase {
+  containerId: string;
+  frontiers: Frontiers;
+  text: string;
+}
+
+/** ブロックの編集を始めた時点を記録する */
+export function captureEditBase(doc: LoroDoc, nodeIndex: number): EditBase | null {
+  const nodeMap = getStream(doc).get(nodeIndex) as LoroMap | undefined;
+  const loroText = nodeMap?.get('content');
+  if (!loroText || typeof loroText !== 'object' || typeof (loroText as any).toDelta !== 'function') return null;
+  return {
+    containerId: (loroText as LoroText).id,
+    frontiers: doc.frontiers(),
+    text: (loroText as LoroText).toString(),
+  };
+}
+
+/**
+ * 編集を始めた時点（base）を基準に、自分の変更をほかの人の変更と合わせた文を返す。
+ * - その後ほかの人が変えていなければ、自分の文をそのまま返す
+ * - 自分が何も変えていなければ、今の文（ほかの人の変更）をそのまま返す
+ * - 両方が変えていれば、編集を始めた時点の文書の写しの上で自分の変更を作り、
+ *   今の文書の写しに合流させた結果を返す（文字単位で両方の変更が残る）
+ */
+function mergeWithConcurrentEdits(doc: LoroDoc, loroText: LoroText, base: EditBase, myText: string): string {
+  const current = loroText.toString();
+  if (current === base.text) return myText;
+  if (myText === base.text) return current;
+  if (loroText.id !== base.containerId) return myText;
+  try {
+    const fork = doc.forkAt(base.frontiers);
+    const forkText = fork.getContainerById(loroText.id) as LoroText | undefined;
+    if (!forkText) return myText;
+    forkText.update(myText);
+    fork.commit();
+    const probe = doc.fork();
+    probe.import(fork.export({ mode: 'update', from: doc.oplogVersion() }));
+    const merged = probe.getContainerById(loroText.id) as LoroText | undefined;
+    return merged ? merged.toString() : myText;
+  } catch (err) {
+    console.warn('[Schema] Failed to merge concurrent edits:', err);
+    return myText;
+  }
+}
+
+/**
  * Update a document node's text content.
+ *
+ * base（編集を始めた時点の記録）を渡すと、その後ほかの人が同じブロックを変えていても、
+ * ほかの人の変更を消さずに自分の変更と合わせて保存する。保存後、base は今の状態に更新する
+ * （同じ編集の途中で何度か保存しても、毎回正しく合わせられるように）。
  */
 export function updateDocContent(
   doc: LoroDoc,
   nodeIndex: number,
   newText: string,
-  editorInfo: AuthorInfo
+  editorInfo: AuthorInfo,
+  base?: EditBase | null
 ): void {
   const stream = getStream(doc);
   const nodeMap = stream.get(nodeIndex) as LoroMap;
@@ -588,6 +644,9 @@ export function updateDocContent(
   }
 
   const currentText = loroText.toString();
+  if (base) {
+    newText = mergeWithConcurrentEdits(doc, loroText, base, newText);
+  }
   const cleanOld = currentText.replace(/[\s　]+/g, '');
   const cleanNew = newText.replace(/[\s　]+/g, '');
   const hasSubstantialChange = cleanOld !== cleanNew;
@@ -618,12 +677,16 @@ export function updateDocContent(
     nodeMap.set('timestamp', Date.now());
   }
 
-  if (currentLength > 0) {
-    loroText.delete(0, currentLength);
-  }
-  loroText.insert(0, newText);
+  // 全部消して入れ直すのではなく、変わった部分だけを書き換える。
+  // 同時に編集した人の変更が残り、履歴も膨らみにくい。
+  loroText.update(newText);
   const blockId = nodeMap ? (nodeMap.get('blockId') as string || '') : '';
   doc.commit({ message: `edit:${editorInfo.displayName}:${blockId}:${newText}` });
+  if (base) {
+    base.containerId = loroText.id;
+    base.frontiers = doc.frontiers();
+    base.text = loroText.toString();
+  }
 
   emitUserAction({
     type: 'doc-edit',

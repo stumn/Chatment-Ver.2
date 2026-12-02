@@ -235,6 +235,47 @@ export function emitUserAction(payload: UserActionPayload): void {
 export function getSocketId(): string | null {
   return socket?.id ?? null;
 }
+// ─── 編集中のブロック ───
+// 「誰がどのブロックを編集中か」はサーバーだけが知っていて、ほかの参加者には配られない。
+// 編集を始めるときに「ほかの人が編集中か」を本人だけが問い合わせる。
+
+const EDIT_BEGIN_TIMEOUT_MS = 1500;
+const EDIT_ACTIVE_INTERVAL_MS = 15 * 1000; // サーバーは60秒操作がなければ編集中を解除する
+const lastEditActiveAt = new Map<string, number>();
+
+/**
+ * ブロックの編集を始める。ほかの人がそのブロックを編集中なら true（誰かは分からない）。
+ * 接続していない・返事が来ないときは、編集中の人はいないものとして扱う。
+ */
+export function requestEditBegin(blockId: string): Promise<boolean> {
+  const s = socket;
+  if (!s || !s.connected || !blockId) return Promise.resolve(false);
+  lastEditActiveAt.set(blockId, Date.now());
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), EDIT_BEGIN_TIMEOUT_MS);
+    s.emit('edit-begin', { blockId }, (res: { occupied?: boolean } | undefined) => {
+      clearTimeout(timer);
+      resolve(!!res?.occupied);
+    });
+  });
+}
+
+/** 編集を続けていることを伝える（15秒に1回まで） */
+export function notifyEditActive(blockId: string): void {
+  if (!socket || !socket.connected || !blockId) return;
+  const now = Date.now();
+  if (now - (lastEditActiveAt.get(blockId) || 0) < EDIT_ACTIVE_INTERVAL_MS) return;
+  lastEditActiveAt.set(blockId, now);
+  socket.emit('edit-active', { blockId });
+}
+
+/** 編集を終えたことを伝える */
+export function notifyEditEnd(blockId: string): void {
+  lastEditActiveAt.delete(blockId);
+  if (!socket || !socket.connected || !blockId) return;
+  socket.emit('edit-end', { blockId });
+}
+
 export function login(userName: string, attribute?: string, ageGroup?: string): void {
   if (socket && socket.connected) {
     socket.emit('login', { userName, attribute, ageGroup });
