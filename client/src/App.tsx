@@ -1085,7 +1085,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
           </div>}
         </div>
       </main>
-      <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+      <GuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} isMobile={isMobileLayout} />
       <EditNoticeToast />
     </div>
   );
