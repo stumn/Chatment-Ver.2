@@ -471,8 +471,62 @@
 
 .chat-input__buttons {
   display: flex;
+  align-items: center;
   gap: var(--space-xs);
   flex-shrink: 0;
+}
+
+/* 入力欄と、その右端に重ねる送信キー切り替えボタンの入れ物 */
+.chat-input__field {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  display: flex;
+}
+
+/* 文字がボタンの下にもぐらないよう、右側をボタンの分だけ空ける */
+.chat-input__field .chat-input__textarea {
+  padding-right: 130px;
+}
+
+.chat-input__send-key {
+  position: absolute;
+  right: 8px;
+  /* 入力欄の高さが変わっても、常に上下の真ん中に来るようにする */
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-full, 999px);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-family: var(--font-family);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.chat-input__send-key:hover,
+.chat-input__send-key:focus-visible {
+  color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  outline: none;
+}
+
+/* Ctrl+Enter のときは少し色を付けて、ふつうと違う設定だと分かるようにする */
+.chat-input__send-key.is-ctrl {
+  color: var(--accent-primary);
+}
+
+.chat-input__send-key-swap {
+  font-size: 10px;
+  opacity: 0.7;
 }
 
 .chat-input__btn {

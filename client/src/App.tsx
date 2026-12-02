@@ -177,8 +177,8 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     return saved ? saved === 'true' : false;
   });
 
-  const handleToggleCtrlEnter = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const nextVal = e.target.checked;
+  // チャット入力欄のチェックボックスから呼ばれる
+  const handleToggleCtrlEnter = useCallback((nextVal: boolean) => {
     setUseCtrlEnter(nextVal);
     localStorage.setItem('chat_use_ctrl_enter', String(nextVal));
   }, []);
@@ -704,32 +704,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
 
             {/* 各種メタ操作 */}
             <div className="app-header__meta-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              {/* Ctrl + Enter 送信設定 */}
-              <div className="chat-ctrl-enter-container" title="Ctrl + Enter で送信" style={{ display: 'flex', alignItems: 'center' }}>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={useCtrlEnter}
-                    onChange={handleToggleCtrlEnter}
-                    id="chat-ctrl-enter-checkbox"
-                    style={{ cursor: 'pointer' }}
-                  />
-                  <span>Ctrl+Enter送信</span>
-                </label>
-              </div>
-
-              <div className="toolbar-divider" style={{ width: '1px', height: '18px', background: 'var(--border-medium)' }} />
-
               <div className="cautious-mode-container" title={isCautiousMode ? "慎重モードをオフにする" : "慎重モードをオンにする"} style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <span className="cautious-mode-label" style={{ display: 'flex', alignItems: 'center' }}>
                   <svg
@@ -1041,6 +1015,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                     onHandleNameChange={handleAuthorInfoChange}
                     onAfterSend={handleAfterEdit}
                     useCtrlEnter={useCtrlEnter}
+                    onToggleCtrlEnter={handleToggleCtrlEnter}
                   />
                 </div>
               )}
@@ -1105,6 +1080,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
               onHandleNameChange={handleAuthorInfoChange}
               onAfterSend={handleAfterEdit}
               useCtrlEnter={useCtrlEnter}
+              onToggleCtrlEnter={handleToggleCtrlEnter}
             />
           </div>}
         </div>

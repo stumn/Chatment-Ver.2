@@ -11,6 +11,7 @@ interface ChatInputProps {
   onHandleNameChange: (info: AuthorInfo) => void;
   onAfterSend: () => void;
   useCtrlEnter: boolean;
+  onToggleCtrlEnter: (next: boolean) => void;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -20,6 +21,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   onHandleNameChange,
   onAfterSend,
   useCtrlEnter,
+  onToggleCtrlEnter,
 }) => {
   const [text, setText] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -130,20 +132,35 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           )}
         </div>
 
-        <textarea
-          ref={inputRef}
-          className="chat-input__textarea"
-          value={text}
-          onChange={e => setText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={
-            useCtrlEnter
-              ? 'チャットメッセージを入力... (Ctrl + Enter で送信)'
-              : 'チャットメッセージを入力... (Enter で送信)'
-          }
-          rows={1}
-          id="chat-input-textarea"
-        />
+        {/* プレースホルダーは文字しか出せないので、入力欄の右端にボタンを重ねて送信キーを切り替える */}
+        <div className="chat-input__field">
+          <textarea
+            ref={inputRef}
+            className="chat-input__textarea"
+            value={text}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="チャットメッセージを入力..."
+            rows={1}
+            id="chat-input-textarea"
+          />
+          <button
+            type="button"
+            className={`chat-input__send-key${useCtrlEnter ? ' is-ctrl' : ''}`}
+            // 押しても入力欄からカーソルが外れないようにする
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => onToggleCtrlEnter(!useCtrlEnter)}
+            title={
+              useCtrlEnter
+                ? '今は Ctrl + Enter で送信（Enter は改行）。クリックで「Enter で送信」に切り替え'
+                : '今は Enter で送信（Shift + Enter で改行）。クリックで「Ctrl + Enter で送信」に切り替え'
+            }
+            id="chat-ctrl-enter-toggle"
+          >
+            {useCtrlEnter ? 'Ctrl+Enter で送信' : 'Enter で送信'}
+            <span className="chat-input__send-key-swap" aria-hidden="true">⇄</span>
+          </button>
+        </div>
         <div className="chat-input__buttons">
           <button
             className="chat-input__btn chat-input__btn--send"
