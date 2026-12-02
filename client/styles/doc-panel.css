@@ -297,15 +297,50 @@
   margin: 0 4px;
 }
 
-.doc-block--drop-target {
-  border-color: var(--accent-primary);
-  box-shadow: var(--shadow-glow);
-  background: hsla(250, 30%, 15%, 0.5);
+/* ドラッグ中の挿入位置の線。行の上（before）か下（after）に、実際に入る場所を示す。
+   以前は落とす先の行全体を暗い紫で塗っていたが、上下どちらに入るか分からず、
+   明るいテーマでは文字も読みにくかった */
+.doc-block--drop-before::after,
+.doc-block--drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent-primary);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.doc-block--drop-before::after {
+  top: -3px;
+}
+
+.doc-block--drop-after::after {
+  bottom: -3px;
 }
 
 .doc-block--dragging {
   opacity: 0.4;
-  transform: scale(0.97);
+}
+
+/* 一緒に動く行（親の行とぶら下がる行）を囲む枠。6点にマウスを乗せたとき・掴んでいる間に出す */
+.doc-group-frame {
+  position: absolute;
+  margin: -3px -4px;
+  padding: 3px 4px;
+  box-sizing: content-box;
+  border-radius: var(--radius-md);
+  background: hsla(215, 90%, 55%, 0.08);
+  border: 1px solid hsla(215, 90%, 55%, 0.35);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.doc-group-frame.is-dragging {
+  background: hsla(215, 90%, 55%, 0.12);
+  border-style: dashed;
 }
 
 .doc-block__drag-handle {

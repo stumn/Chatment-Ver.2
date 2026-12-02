@@ -395,63 +395,131 @@ export function applyEmphasis(
   doc.commit({ message: `emphasis:${level}` });
 }
 
-/**
- * Move a node within the stream (for drag-and-drop reordering).
- */
-function getGroupRange(stream: any, parentIndex: number): number {
-  let childCount = 0;
-  const length = stream.length;
-  for (let i = parentIndex + 1; i < length; i++) {
-    const nodeMap = stream.get(i) as LoroMap;
-    if (!nodeMap) break;
-    const indent = (nodeMap.get('indent') as number) || 0;
-    if (indent > 0) {
-      childCount++;
-    } else {
-      break;
-    }
-  }
-  return childCount;
+/** 行を並び替えるときの計画（どの範囲を、どこへ動かすか） */
+export interface MovePlan {
+  /** 一緒に動く行の数（動かす行＋その下にぶら下がる、より深く字下げした行） */
+  groupSize: number;
+  /** 動かしたあと、先頭の行が来る位置 */
+  finalToIndex: number;
+  /** 画面で挿入位置の線を引く行と、その行の上下どちらに引くか */
+  indicatorIndex: number;
+  indicatorSide: 'before' | 'after';
 }
 
+/** start の行の下に続く「start より深く字下げした行」の数（＝その行にぶら下がる行の数） */
+function countDescendants(indents: number[], start: number): number {
+  const base = indents[start] || 0;
+  let count = 0;
+  for (let i = start + 1; i < indents.length; i++) {
+    if ((indents[i] || 0) > base) count++;
+    else break;
+  }
+  return count;
+}
+
+/**
+ * fromIndex の行を、toIndex の行の上に落としたときの動き方を計算する。
+ * データを動かす moveNode と、ドラッグ中に挿入位置の線を出す画面の両方がこれを使うので、
+ * 「線が出た場所」と「実際に動く場所」が必ず一致する。
+ *
+ * - 動かす行にぶら下がる、より深く字下げした行も一緒に動く
+ *   （以前は字下げ行を動かすと、後ろの同じ深さの兄弟まで一緒に動いていた）
+ * - 落とした先は「動かす行と同じか浅い字下げの、いちばん近い上の行」を基準にする
+ *   （以前は字下げ行の上に落とすと、必ず親の行の位置まで飛んでしまい、同じグループの中で並び替えられなかった）
+ * - 下へ動かすときは基準行のグループの後ろ、上へ動かすときは基準行の前に入る
+ */
+export function computeMovePlan(indents: number[], fromIndex: number, toIndex: number): MovePlan | null {
+  const length = indents.length;
+  if (fromIndex < 0 || fromIndex >= length) return null;
+  if (toIndex < 0 || toIndex >= length) return null;
+  if (fromIndex === toIndex) return null;
+
+  const groupSize = countDescendants(indents, fromIndex) + 1;
+  // 自分のグループの中に落としても動かない
+  if (toIndex >= fromIndex && toIndex < fromIndex + groupSize) return null;
+
+  const movingIndent = indents[fromIndex] || 0;
+  let anchor = toIndex;
+  while (anchor > 0 && (indents[anchor] || 0) > movingIndent) anchor--;
+  if (anchor >= fromIndex && anchor < fromIndex + groupSize) return null;
+
+  if (fromIndex < anchor) {
+    // 下へ：基準行のグループの最後の行の位置へ（Loro の move は「動かしたあとの位置」を指定する）
+    const lastOfAnchorGroup = anchor + countDescendants(indents, anchor);
+    return {
+      groupSize,
+      finalToIndex: lastOfAnchorGroup,
+      indicatorIndex: lastOfAnchorGroup,
+      indicatorSide: 'after',
+    };
+  }
+  // 上へ：基準行の前へ
+  return {
+    groupSize,
+    finalToIndex: anchor,
+    indicatorIndex: anchor,
+    indicatorSide: 'before',
+  };
+}
+
+/**
+ * キーボード（Ctrl + ↑ / ↓）で1回動かすとき、どの行の上に落としたことにするかを決める。
+ * ドラッグと同じ computeMovePlan に渡すので、動き方の決まりはドラッグと共通。
+ * - 上へ：1つ上の行
+ * - 下へ：自分のグループ（ぶら下がる行を含む）のすぐ下の行
+ *   （以前は「1つ下の行」＝自分の子の行を指していたため、子を持つ親の行は下へ動けなかった）
+ * 押すたびに、となりの行かグループを1つ分飛び越えるので、端まで続けて動かせる。
+ */
+export function keyboardMoveTarget(indents: number[], fromIndex: number, direction: -1 | 1): number | null {
+  if (direction < 0) return fromIndex > 0 ? fromIndex - 1 : null;
+  const next = fromIndex + countDescendants(indents, fromIndex) + 1;
+  return next < indents.length ? next : null;
+}
+
+/** 動かしたあと、動かした行（グループの先頭）が来る位置 */
+export function indexAfterMove(plan: MovePlan, fromIndex: number): number {
+  return plan.finalToIndex < fromIndex
+    ? plan.finalToIndex
+    : plan.finalToIndex - plan.groupSize + 1;
+}
+
+function getIndents(doc: LoroDoc): number[] {
+  const stream = getStream(doc);
+  const indents: number[] = [];
+  for (let i = 0; i < stream.length; i++) {
+    const m = stream.get(i) as LoroMap | undefined;
+    indents.push(m ? ((m.get('indent') as number) || 0) : 0);
+  }
+  return indents;
+}
+
+/**
+ * キーボードで1回動かす。動かせたら、動かした行の新しい位置を返す（カーソルを戻すのに使う）。
+ */
+export function moveNodeByKeyboard(
+  doc: LoroDoc,
+  fromIndex: number,
+  direction: -1 | 1,
+  authorInfo: AuthorInfo
+): number | null {
+  const indents = getIndents(doc);
+  const toIndex = keyboardMoveTarget(indents, fromIndex, direction);
+  if (toIndex === null) return null;
+  const plan = moveNode(doc, fromIndex, toIndex, authorInfo);
+  return plan ? indexAfterMove(plan, fromIndex) : null;
+}
+
+/** 行を並び替える。動かせたら、使った計画を返す */
 export function moveNode(
   doc: LoroDoc,
   fromIndex: number,
   toIndex: number,
   authorInfo: AuthorInfo
-): void {
+): MovePlan | null {
   const stream = getStream(doc);
-  if (fromIndex < 0 || fromIndex >= stream.length) return;
-  if (toIndex < 0 || toIndex >= stream.length) return;
-  if (fromIndex === toIndex) return;
-
-  const fromChildCount = getGroupRange(stream, fromIndex);
-  const fromGroupSize = fromChildCount + 1;
-
-  let targetParentIndex = toIndex;
-  const targetMap = stream.get(toIndex) as LoroMap;
-  if (targetMap && ((targetMap.get('indent') as number) || 0) > 0) {
-    for (let i = toIndex - 1; i >= 0; i--) {
-      const pMap = stream.get(i) as LoroMap;
-      if (pMap && ((pMap.get('indent') as number) || 0) === 0) {
-        targetParentIndex = i;
-        break;
-      }
-    }
-  }
-
-  const toChildCount = getGroupRange(stream, targetParentIndex);
-
-  let finalToIndex = targetParentIndex;
-  if (fromIndex < targetParentIndex) {
-    finalToIndex = targetParentIndex + toChildCount;
-  } else {
-    finalToIndex = targetParentIndex;
-  }
-
-  if (finalToIndex >= fromIndex && finalToIndex < fromIndex + fromGroupSize) {
-    return;
-  }
+  const plan = computeMovePlan(getIndents(doc), fromIndex, toIndex);
+  if (!plan) return null;
+  const { groupSize: fromGroupSize, finalToIndex } = plan;
 
   for (let i = 0; i < fromGroupSize; i++) {
     if (fromIndex < finalToIndex) {
@@ -461,17 +529,21 @@ export function moveNode(
     }
   }
 
-  const movedMap = stream.get(finalToIndex) as LoroMap;
+  // 動かした行（グループの先頭）の新しい位置。
+  // （以前は finalToIndex をそのまま使っており、下へグループを動かしたときに、グループの最後の行を記録していた）
+  const newIndex = indexAfterMove(plan, fromIndex);
+  const movedMap = stream.get(newIndex) as LoroMap;
   const blockId = movedMap ? (movedMap.get('blockId') as string || '') : '';
-  doc.commit({ message: `moveGroup:${authorInfo.displayName}:${blockId}:${fromIndex}->${finalToIndex}` });
+  doc.commit({ message: `moveGroup:${authorInfo.displayName}:${blockId}:${fromIndex}->${newIndex}` });
 
   emitUserAction({
     type: 'doc-move',
     targetId: blockId,
     before: { fromIndex, blockId },
-    after: { toIndex: finalToIndex },
-    actionDetails: `ブロックを並び替え: ${fromIndex} → ${finalToIndex}`,
+    after: { toIndex: newIndex },
+    actionDetails: `ブロックを並び替え: ${fromIndex} → ${newIndex}`,
   });
+  return plan;
 }
 
 /**

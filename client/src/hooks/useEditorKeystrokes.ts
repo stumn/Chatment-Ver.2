@@ -181,12 +181,16 @@ export function useEditorKeystrokes({
     const hasTyped = typed.replace(/[\s　]+/g, '').length > 0;
     insertDocNodeAfter(doc, index, typed, hasTyped ? currentAuthorInfo : EMPTY_AUTHOR, nextEmphasis, node.indent || 0);
     onAfterEdit();
-    showEditNotice('ほかの人がこの行に書き込み中のため、すぐ下に新しい行を作りました。こちらに書き込めます。');
 
     setTimeout(() => {
       const nextContent = document
         .getElementById(`doc-block-${index + 1}`)
         ?.querySelector('.doc-block__content') as HTMLElement | null;
+      // 通知は、これから書き込む新しい行のすぐ上に出す
+      showEditNotice(
+        'ほかの人がこの行に書き込み中のため、すぐ下に新しい行を作りました。こちらに書き込めます。',
+        nextContent,
+      );
       if (!nextContent) return;
       nextContent.focus();
       const sel = window.getSelection();
@@ -228,7 +232,10 @@ export function useEditorKeystrokes({
             redirectToNewBlockBelow();
           } else {
             // ケース2：すでに文章がある行をほかの人が編集中。本人にだけ知らせ、そのまま編集できる
-            showEditNotice('ほかの人がこの行を編集中です。そのまま書き換えられますが、内容が混ざることがあります。');
+            showEditNotice(
+              'ほかの人がこの行を編集中です。そのまま書き換えられますが、内容が混ざることがあります。',
+              contentRef.current,
+            );
           }
         });
       }
@@ -618,18 +625,15 @@ export function useEditorKeystrokes({
     if (e.key === 'ArrowUp' && !e.shiftKey) {
       if (e.ctrlKey) {
         e.preventDefault();
-        if (blockIndent === 0) {
-          moveUp();
-        }
+        // 字下げした行も動かせる（ぶら下がる行ごと動く。動き方はドラッグと同じ決まり）
+        moveUp();
       } else {
         focusNextBlock(-1);
       }
     } else if (e.key === 'ArrowDown' && !e.shiftKey) {
       if (e.ctrlKey) {
         e.preventDefault();
-        if (blockIndent === 0) {
-          moveDown();
-        }
+        moveDown();
       } else {
         focusNextBlock(1);
       }

@@ -378,6 +378,12 @@ body {
   pointer-events: none;
 }
 
+/* 書き込んでいる行のすぐ上に出すとき（top / left は画面側で計算して入れる） */
+.edit-notice-toast--anchored {
+  bottom: auto;
+  transform: none;
+}
+
 /* ─── Logout ─── */
 
 .logout-dialog__text {

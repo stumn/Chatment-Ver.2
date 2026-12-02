@@ -90,11 +90,6 @@
 
 /* ─── Transition Classes ─── */
 
-.doc-block.dragging {
-  animation: dragLift 0.2s ease forwards;
-  z-index: 100;
-}
-
 .chat-message__reaction-badge {
   animation: bounceIn 0.25s ease;
 }

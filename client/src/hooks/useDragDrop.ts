@@ -25,25 +25,29 @@ export function useDragDrop(
       setDragState({ dragIndex: index, dropIndex: null });
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', String(index));
-
-      // Add drag styling
-      const target = e.currentTarget as HTMLElement;
-      requestAnimationFrame(() => {
-        target.classList.add('dragging');
-      });
+      // ドラッグ中の見た目は React の className（doc-block--dragging）に任せる。
+      // 以前はここで classList を直接書き換えて、浮き上がるアニメーションを付けていたが、
+      // 半透明にする指定とぶつかり、元の行が「薄いのに大きく浮く」見た目になっていた。
     };
   }, []);
 
   const handleDragOver = useCallback((index: number) => {
     return (e: React.DragEvent) => {
+      // 行の並び替え以外（ファイルや文字のドラッグなど）には反応しない
+      if (dragIndexRef.current === null) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      setDragState(prev => ({ ...prev, dropIndex: index }));
+      // dragover はマウスが動かなくても何度も来るので、値が変わったときだけ更新する（無駄な再描画を防ぐ）
+      setDragState(prev => (prev.dropIndex === index ? prev : { ...prev, dropIndex: index }));
     };
   }, []);
 
-  const handleDragLeave = useCallback(() => {
-    setDragState(prev => ({ ...prev, dropIndex: null }));
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    // 行の中の部品（本文・丸印など）へ移っただけのときも dragleave は来る。
+    // そのたびに消すと線がちらつくので、行の外へ出たときだけ消す
+    const next = e.relatedTarget as Node | null;
+    if (next && (e.currentTarget as HTMLElement).contains(next)) return;
+    setDragState(prev => (prev.dropIndex === null ? prev : { ...prev, dropIndex: null }));
   }, []);
 
   const handleDrop = useCallback((toIndex: number) => {
@@ -60,9 +64,7 @@ export function useDragDrop(
     };
   }, [doc, authorInfo, onAfterMove]);
 
-  const handleDragEnd = useCallback((e: React.DragEvent) => {
-    const target = e.currentTarget as HTMLElement;
-    target.classList.remove('dragging');
+  const handleDragEnd = useCallback(() => {
     setDragState({ dragIndex: null, dropIndex: null });
     dragIndexRef.current = null;
   }, []);

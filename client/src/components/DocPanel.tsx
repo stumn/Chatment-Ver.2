@@ -1,7 +1,9 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useMemo, useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react';
+import { findDocScroller, startDragAutoScroll } from '../utils/scrollFollow';
 import type { StreamNodeWithIndex, AuthorInfo } from '../types';
 import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
+import { computeMovePlan } from '../loro/schema';
 
 interface DocPanelProps {
   nodes: StreamNodeWithIndex[];
@@ -11,9 +13,9 @@ interface DocPanelProps {
   dragState: { dragIndex: number | null; dropIndex: number | null };
   onDragStart: (index: number) => (e: React.DragEvent) => void;
   onDragOver: (index: number) => (e: React.DragEvent) => void;
-  onDragLeave: () => void;
+  onDragLeave: (e: React.DragEvent) => void;
   onDrop: (index: number) => (e: React.DragEvent) => void;
-  onDragEnd: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
   onAfterEdit: () => void;
   onJumpToNode: (index: number, target: 'doc' | 'chat') => void;
   isCautiousMode?: boolean;
@@ -40,6 +42,101 @@ export const DocPanel: React.FC<DocPanelProps> = ({
 
   // 空白でないブロック数（件数カウント用）
   const nonEmptyCount = nodes.filter(n => n.node.content.trim().length > 0).length;
+
+  // ドラッグ中：実際に動く場所を moveNode と同じ計算で求め、そこに挿入位置の線を出す。
+  // nodes は文書の全行を並び順どおりに持ち、index はその並びの位置と一致している
+  const { dragIndex, dropIndex } = dragState;
+  const indents = useMemo(() => nodes.map(n => n.node.indent || 0), [nodes]);
+  const movePlan = useMemo(
+    () => (dragIndex !== null && dropIndex !== null ? computeMovePlan(indents, dragIndex, dropIndex) : null),
+    [indents, dragIndex, dropIndex]
+  );
+  // start の行と一緒に動く行（ぶら下がっている、より深く字下げした行）の最後の位置
+  const groupEndOf = useCallback((start: number) => {
+    let end = start;
+    const base = indents[start] || 0;
+    while (end + 1 < indents.length && (indents[end + 1] || 0) > base) end++;
+    return end;
+  }, [indents]);
+  // 一緒に動く行もまとめて薄くする
+  const dragGroupEnd = dragIndex === null ? -1 : groupEndOf(dragIndex);
+
+  // ── 一緒に動く行を1つの枠で囲む（6点にマウスを乗せたとき・掴んでいる間） ──
+  const [gripHoverIndex, setGripHoverIndex] = useState<number | null>(null);
+  const groupStart = dragIndex ?? gripHoverIndex;
+  const groupEnd = groupStart === null ? -1 : groupEndOf(groupStart);
+  const paperRef = useRef<HTMLDivElement>(null);
+  const [groupFrame, setGroupFrame] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+
+  const getBlockEl = useCallback(
+    (index: number) => paperRef.current?.querySelector<HTMLElement>(`#doc-block-${index}`) ?? null,
+    []
+  );
+
+  // 行は字下げの分だけ左がずれているので、行ごとに枠を付けるとガタガタになる。
+  // 先頭の行（いちばん浅い）の左右と、最後の行の下端から、1つの長方形を計算して重ねる
+  useLayoutEffect(() => {
+    const paper = paperRef.current;
+    if (groupStart === null || !paper) {
+      setGroupFrame(null);
+      return;
+    }
+    const first = getBlockEl(groupStart);
+    const last = getBlockEl(groupEnd);
+    if (!first || !last) {
+      setGroupFrame(null);
+      return;
+    }
+    const p = paper.getBoundingClientRect();
+    const f = first.getBoundingClientRect();
+    const l = last.getBoundingClientRect();
+    setGroupFrame({
+      top: f.top - p.top,
+      left: f.left - p.left,
+      width: f.width,
+      height: l.bottom - f.top,
+    });
+  }, [groupStart, groupEnd, nodes, getBlockEl]);
+
+  // ドラッグ中だけ、画面の上下の端に近いほど速く自動スクロールする
+  // （ブラウザ標準の自動スクロールは遅く、速さも変えられないため）
+  useEffect(() => {
+    if (dragIndex === null) return;
+    const scroller = findDocScroller(paperRef.current);
+    if (!scroller) return;
+    return startDragAutoScroll(scroller);
+  }, [dragIndex]);
+
+  const handleGripHover = useCallback((index: number | null) => setGripHoverIndex(index), []);
+  const handleBlockDragEnd = useCallback(() => {
+    setGripHoverIndex(null);
+    onDragEnd();
+  }, [onDragEnd]);
+
+  // ── 落とし先は、行のどこに落としてもよいよう、文書全体でマウスの高さから決める ──
+  // （字下げで空いている左側や、行と行のすき間に落としても、その高さの行に入る）
+  const findIndexAtY = useCallback((y: number): number | null => {
+    let lastIndex: number | null = null;
+    for (const n of nodes) {
+      const el = getBlockEl(n.index);
+      if (!el) continue;
+      lastIndex = n.index;
+      if (y < el.getBoundingClientRect().bottom) return n.index;
+    }
+    return lastIndex; // いちばん下より下なら最後の行
+  }, [nodes, getBlockEl]);
+
+  const handleAreaDragOver = useCallback((e: React.DragEvent) => {
+    if (dragIndex === null) return; // 行の並び替え以外のドラッグは扱わない
+    const index = findIndexAtY(e.clientY);
+    if (index !== null) onDragOver(index)(e);
+  }, [dragIndex, findIndexAtY, onDragOver]);
+
+  const handleAreaDrop = useCallback((e: React.DragEvent) => {
+    if (dragIndex === null) return;
+    const index = findIndexAtY(e.clientY);
+    if (index !== null) onDrop(index)(e);
+  }, [dragIndex, findIndexAtY, onDrop]);
 
   if (nodes.length === 0) {
     return (
@@ -69,8 +166,20 @@ export const DocPanel: React.FC<DocPanelProps> = ({
 
   return (
     <div className="doc-panel" style={{ position: 'relative' }}>
-      <div className="doc-panel__content">
-        <div className="doc-paper">
+      <div
+        className="doc-panel__content"
+        onDragOver={readOnly ? undefined : handleAreaDragOver}
+        onDragLeave={readOnly ? undefined : onDragLeave}
+        onDrop={readOnly ? undefined : handleAreaDrop}
+      >
+        <div className="doc-paper" ref={paperRef} style={{ position: 'relative' }}>
+          {groupFrame && (
+            <div
+              className={`doc-group-frame${dragIndex !== null ? ' is-dragging' : ''}`}
+              style={groupFrame}
+              aria-hidden="true"
+            />
+          )}
           {nonEmptyCount < 5 && (
             <p style={{
               color: 'var(--text-muted)',
@@ -95,13 +204,11 @@ export const DocPanel: React.FC<DocPanelProps> = ({
                 defaultEmphasis={defaultEmphasis}
                 isFirstInDoc={arrayIndex === 0}
                 isLastInDoc={arrayIndex === nodes.length - 1}
-                isDropTarget={dragState.dropIndex === nodeWithIndex.index}
-                isDragging={dragState.dragIndex === nodeWithIndex.index}
+                dropIndicator={movePlan && movePlan.indicatorIndex === nodeWithIndex.index ? movePlan.indicatorSide : null}
+                isDragging={dragIndex !== null && nodeWithIndex.index >= dragIndex && nodeWithIndex.index <= dragGroupEnd}
                 onDragStart={onDragStart(nodeWithIndex.index)}
-                onDragOver={onDragOver(nodeWithIndex.index)}
-                onDragLeave={onDragLeave}
-                onDrop={onDrop(nodeWithIndex.index)}
-                onDragEnd={onDragEnd}
+                onDragEnd={handleBlockDragEnd}
+                onGripHover={handleGripHover}
                 onAfterEdit={onAfterEdit}
                 onJumpToNode={onJumpToNode}
                 isCautiousMode={isCautiousMode}

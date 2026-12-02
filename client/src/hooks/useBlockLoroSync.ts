@@ -1,8 +1,35 @@
 import { useCallback, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, moveNode, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
+import { updateDocContent, moveNodeByKeyboard, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
 import { emitUserAction } from '../loro/sync-client';
+import { findDocScroller, keepInComfortZone } from '../utils/scrollFollow';
+
+/** el の中の、先頭から offset 文字目にカーソルを置く（文字数が足りなければ末尾） */
+function placeCaret(el: HTMLElement, offset: number) {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let remaining = offset;
+  let node = walker.nextNode();
+  while (node) {
+    const len = node.textContent?.length ?? 0;
+    if (remaining <= len) {
+      range.setStart(node, remaining);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      return;
+    }
+    remaining -= len;
+    node = walker.nextNode();
+  }
+  range.selectNodeContents(el);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
 
 interface UseBlockLoroSyncProps {
   doc: LoroDoc | null;
@@ -83,27 +110,42 @@ export function useBlockLoroSync({
     }
   }, [doc, index, node, loroMap, onAfterEdit, currentAuthorInfo, contentRef, requestCautiousEditAsync, editBaseRef]);
 
-  const moveUp = useCallback(() => {
-    if (!doc || isFirstInDoc) return;
-    moveNode(doc, index, index - 1, currentAuthorInfo);
-    onAfterEdit();
-    setTimeout(() => {
-      const nextBlock = document.getElementById(`doc-block-${index - 1}`);
-      const nextContent = nextBlock?.querySelector('.doc-block__content') as HTMLElement;
-      nextContent?.focus();
-    }, 50);
-  }, [doc, index, isFirstInDoc, onAfterEdit, currentAuthorInfo]);
+  /**
+   * Ctrl + ↑ / ↓ で行を動かす。押すたびに、となりの行（またはグループ）を1つ分飛び越える。
+   * 動かしたあとは、動かした行の新しい位置にカーソルを戻し、続けて押せるようにする。
+   * （以前は「1つ上/下の位置」にカーソルを戻していたため、グループを飛び越えると
+   *   別の行にカーソルが移り、次の Ctrl + ↓ でその別の行が動いてしまっていた）
+   */
+  const moveByKeyboard = useCallback((direction: -1 | 1) => {
+    if (!doc) return;
+    // 行の中のどこにカーソルがあったかを覚えておき、動かしたあとも同じ場所に戻す
+    const sel = window.getSelection();
+    let caretOffset = 0;
+    if (sel && sel.rangeCount > 0 && contentRef.current?.contains(sel.anchorNode)) {
+      const r = sel.getRangeAt(0).cloneRange();
+      r.selectNodeContents(contentRef.current);
+      r.setEnd(sel.anchorNode!, sel.anchorOffset);
+      caretOffset = r.toString().length;
+    }
 
-  const moveDown = useCallback(() => {
-    if (!doc || isLastInDoc) return;
-    moveNode(doc, index, index + 1, currentAuthorInfo);
+    const newIndex = moveNodeByKeyboard(doc, index, direction, currentAuthorInfo);
+    if (newIndex === null) return; // 端に着いた
     onAfterEdit();
     setTimeout(() => {
-      const nextBlock = document.getElementById(`doc-block-${index + 1}`);
-      const nextContent = nextBlock?.querySelector('.doc-block__content') as HTMLElement;
-      nextContent?.focus();
+      const movedBlock = document.getElementById(`doc-block-${newIndex}`);
+      const movedContent = movedBlock?.querySelector('.doc-block__content') as HTMLElement | null;
+      if (!movedContent || !movedBlock) return;
+      // focus のときのブラウザのスクロール（行が少しでも見えていれば動かない）は止め、
+      // 代わりに、行が画面の端に近づいたら、なめらかにスクロールして見やすい位置に保つ
+      movedContent.focus({ preventScroll: true });
+      placeCaret(movedContent, caretOffset);
+      const scroller = findDocScroller(movedBlock);
+      if (scroller) keepInComfortZone(scroller, movedBlock);
     }, 50);
-  }, [doc, index, isLastInDoc, onAfterEdit, currentAuthorInfo]);
+  }, [doc, index, onAfterEdit, currentAuthorInfo, contentRef]);
+
+  const moveUp = useCallback(() => moveByKeyboard(-1), [moveByKeyboard]);
+  const moveDown = useCallback(() => moveByKeyboard(1), [moveByKeyboard]);
 
   const adjustIndent = useCallback(async (direction: number) => {
     if (!doc || !loroMap) return;

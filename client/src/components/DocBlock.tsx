@@ -21,13 +21,13 @@ interface DocBlockProps {
   defaultEmphasis: number | 'h1';
   isFirstInDoc?: boolean;
   isLastInDoc?: boolean;
-  isDropTarget: boolean;
+  /** ドラッグ中、この行の上（before）か下（after）に挿入位置の線を出す */
+  dropIndicator: 'before' | 'after' | null;
   isDragging: boolean;
   onDragStart: (e: React.DragEvent) => void;
-  onDragOver: (e: React.DragEvent) => void;
-  onDragLeave: () => void;
-  onDrop: (e: React.DragEvent) => void;
-  onDragEnd: (e: React.DragEvent) => void;
+  onDragEnd: () => void;
+  /** 6点にマウスが乗った（index）／離れた（null）ことを文書全体に伝える。一緒に動く行を枠で囲むのに使う */
+  onGripHover: (index: number | null) => void;
   onAfterEdit: () => void;
   onJumpToNode: (index: number, target: 'doc' | 'chat', source?: string) => void;
   isCautiousMode?: boolean;
@@ -41,13 +41,11 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
   defaultEmphasis,
   isFirstInDoc,
   isLastInDoc,
-  isDropTarget,
+  dropIndicator,
   isDragging,
   onDragStart,
-  onDragOver,
-  onDragLeave,
-  onDrop,
   onDragEnd,
+  onGripHover,
   onAfterEdit,
   onJumpToNode,
   isCautiousMode,
@@ -112,6 +110,13 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     isCautiousMode,
     onAfterEdit,
   });
+
+  // 6点（左横・右のホバーメニュー）にマウスが乗った／離れたとき：
+  // 行を掴める状態にし、一緒に動く行を枠で囲むよう文書全体に知らせる
+  const setGripActive = (active: boolean) => {
+    setIsDraggable(active);
+    onGripHover(active ? index : null);
+  };
 
   const getIndentMargin = (indent: number) => {
     if (indent === 1) return 32;
@@ -203,7 +208,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     isChat ? 'doc-block--chat' : 'doc-block--doc',
     blockHeading === 'h1' ? 'doc-block--h1' : '',
     `doc-emphasis-${blockEmphasis}`,
-    isDropTarget ? 'doc-block--drop-target' : '',
+    dropIndicator ? `doc-block--drop-${dropIndicator}` : '',
     isDragging ? 'doc-block--dragging' : '',
     isContentEmpty ? 'doc-block--empty' : '',
   ].filter(Boolean).join(' ');
@@ -264,10 +269,13 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
       style={dynamicStyle}
       draggable={!readOnly && isDraggable}
       onDragStart={readOnly ? undefined : onDragStart}
-      onDragOver={readOnly ? undefined : onDragOver}
-      onDragLeave={readOnly ? undefined : onDragLeave}
-      onDrop={readOnly ? undefined : onDrop}
-      onDragEnd={readOnly ? undefined : onDragEnd}
+      // 落とし先の判定は DocPanel が文書全体でまとめて行う（行のどこに落としてもよいように）
+      onDragEnd={readOnly ? undefined : () => {
+        // ドラッグ中はマウスのイベントが来ないため、6点から離れたこと（mouseleave）が伝わらず、
+        // 掴める状態のまま残ることがある。残ると、本文を選ぼうとしただけで並び替えが始まるので、ここで必ず戻す
+        setGripActive(false);
+        onDragEnd();
+      }}
       onMouseMove={readOnly ? undefined : handleBlockMouseMove}
       onMouseLeave={readOnly ? undefined : () => setIsPointerOnRight(false)}
       id={`doc-block-${index}`}
@@ -291,10 +299,10 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
             aria-haspopup="menu"
             aria-expanded={isGripMenuOpen}
             // 掴める状態にするのは、6点にマウスが乗っている間だけ（本文の文字選択を邪魔しないため）
-            onMouseEnter={() => setIsDraggable(true)}
-            onMouseLeave={() => setIsDraggable(false)}
-            // 押しても入力中の行からカーソルを奪わない
-            onMouseDown={(e) => e.preventDefault()}
+            // ※ onMouseDown で preventDefault してはいけない。ブラウザは押した瞬間の動作を止められると、
+            //   ドラッグも始めなくなる（以前これで6点が掴めなかった）
+            onMouseEnter={() => setGripActive(true)}
+            onMouseLeave={() => setGripActive(false)}
             // ドラッグしたときはブラウザが click を出さないので、ここに来るのは「クリック」だけ
             onClick={(e) => {
               e.stopPropagation();
@@ -390,7 +398,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
           blockIndent={blockIndent}
           blockHeading={blockHeading}
           blockEmphasis={blockEmphasis}
-          setIsDraggable={setIsDraggable}
+          setIsDraggable={setGripActive}
           adjustIndent={adjustIndent}
           setBlockStyle={setBlockStyle}
           variant="hover"
@@ -401,7 +409,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
 };
 
 export const DocBlock = React.memo(DocBlockComponent, (prevProps, nextProps) => {
-  if (prevProps.isDropTarget !== nextProps.isDropTarget) return false;
+  if (prevProps.dropIndicator !== nextProps.dropIndicator) return false;
   if (prevProps.isDragging !== nextProps.isDragging) return false;
   if (prevProps.isCautiousMode !== nextProps.isCautiousMode) return false;
   if (prevProps.readOnly !== nextProps.readOnly) return false;
