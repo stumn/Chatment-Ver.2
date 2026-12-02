@@ -39,6 +39,29 @@
   font-weight: 700;
   margin: 0;
   color: var(--text-primary, #0f172a);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cautious-confirm-header__icon {
+  flex-shrink: 0;
+}
+
+/* 変更部分の印：増えた（書き換えた）文字は赤字＋下線、消えた文字は赤字＋取り消し線 */
+.cautious-diff-mark {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.cautious-diff-mark--added {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.cautious-diff-mark--removed {
+  text-decoration: line-through;
 }
 
 .cautious-confirm-body {

@@ -127,7 +127,12 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     });
     setIsCautiousMode(next);
     localStorage.setItem('chatment-cautious-mode', String(next));
-    setCautiousTooltip(next ? '他の人が書いた行を編集するとき確認します' : 'オフになりました。');
+    // 改行位置はここで決める（CSS の white-space: pre-line で \n を改行として表示）
+    setCautiousTooltip(
+      next
+        ? 'オンになりました\n他の人が書いた行を編集するとき確認します'
+        : 'オフになりました\n他の人が書いた行を編集しても確認しません'
+    );
   }, [isCautiousMode]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {

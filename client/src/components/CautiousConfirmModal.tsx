@@ -19,6 +19,39 @@ export interface CautiousConfirmOptions {
 
 type ConfirmResolver = (value: boolean) => void;
 
+/** 編集前後のテキストを「共通の先頭 / 消えた部分 / 増えた部分 / 共通の末尾」に分けたもの */
+interface TextDiff {
+  prefix: string;
+  removed: string;
+  added: string;
+  suffix: string;
+}
+
+/**
+ * 先頭と末尾で一致する部分を除き、残った真ん中を「変わった部分」とみなす。
+ * 1か所だけ書き換える普段の編集なら、これで十分に変更箇所を示せる。
+ * Array.from で1文字ずつ（絵文字などのサロゲートペアも1文字として）比べる。
+ */
+const computeTextDiff = (before: string, after: string): TextDiff | null => {
+  if (before === after) return null;
+  const a = Array.from(before);
+  const b = Array.from(after);
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  return {
+    prefix: a.slice(0, start).join(''),
+    removed: a.slice(start, endA).join(''),
+    added: b.slice(start, endB).join(''),
+    suffix: a.slice(endA).join(''),
+  };
+};
+
 interface CautiousConfirmContextType {
   confirmCautiousEdit: (options: CautiousConfirmOptions) => Promise<boolean>;
   isModalOpen: boolean;
@@ -78,11 +111,27 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
     }
   };
 
-  const renderBlockCard = (block: BlockStatePreview, type: 'before' | 'after') => {
+  const renderBlockCard = (
+    block: BlockStatePreview,
+    type: 'before' | 'after',
+    diff?: TextDiff | null
+  ) => {
     const indent = block.indent || 0;
     const isH1 = block.heading === 'h1';
     const isFade = block.emphasis === -1;
-    const displayText = block.content || '(空のブロック)';
+    const displayText: React.ReactNode = !block.content
+      ? '(空のブロック)'
+      : diff
+        ? (
+          <>
+            {diff.prefix}
+            <span className={`cautious-diff-mark cautious-diff-mark--${type === 'before' ? 'removed' : 'added'}`}>
+              {type === 'before' ? diff.removed : diff.added}
+            </span>
+            {diff.suffix}
+          </>
+        )
+        : block.content;
 
     return (
       <div className={`cautious-block-preview-box cautious-block-preview-box--${type}`}>
@@ -115,6 +164,14 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
 
   const authorDisplayName = modalState.options?.authorName || modalState.options?.ownerName || '';
 
+  // テキストが変わったときだけ、変更部分に印を付ける（削除・字下げだけの変更では付けない）
+  const before = modalState.options?.beforeBlock;
+  const after = modalState.options?.afterBlock;
+  const textDiff =
+    before && after && !after.isDeleted && before.content && after.content
+      ? computeTextDiff(before.content, after.content)
+      : null;
+
   return (
     <CautiousConfirmContext.Provider
       value={{
@@ -132,11 +189,25 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
             aria-modal="true"
           >
             <div className="cautious-confirm-header">
-              <h3 className="cautious-confirm-header__title">共有ブロックの変更確認</h3>
+              <h3 className="cautious-confirm-header__title">
+                {/* ツールバーの「慎重モード」スイッチと同じ若葉アイコン */}
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className="cautious-confirm-header__icon">
+                  <defs>
+                    <linearGradient id="cautiousModalLeaf" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#b8f05a" />
+                      <stop offset="100%" stopColor="#7ccf3d" />
+                    </linearGradient>
+                  </defs>
+                  <path d="M12 11 C11 6.5 7 5.2 3.5 6.2 C4.2 10.8 7.8 13 12 11Z" fill="url(#cautiousModalLeaf)" />
+                  <path d="M12 11 C13 7.5 16.8 7.2 20.5 8.6 C19.8 12.2 16.5 13.4 12 11Z" fill="url(#cautiousModalLeaf)" />
+                  <path d="M12 11V20" stroke="#78c63a" strokeWidth="2.2" strokeLinecap="round" />
+                </svg>
+                慎重モードの確認
+              </h3>
             </div>
             <div className="cautious-confirm-body">
               <p className="cautious-confirm-description">
-                他のメンバーと共有しているブロックを編集しようとしています。この変更内容は、<strong>全てのユーザーの画面に反映されます</strong>。
+                慎重モードがオンなので、他の人が書いた行を変更する前に確認しています。この変更内容は、<strong>全てのユーザーの画面に反映されます</strong>。
               </p>
 
               <div className="cautious-confirm-fields">
@@ -154,11 +225,11 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
               {modalState.options.beforeBlock ? (
                 <div className="cautious-confirm-diff-section">
                   <div className="cautious-confirm-diff-container">
-                    {renderBlockCard(modalState.options.beforeBlock, 'before')}
+                    {renderBlockCard(modalState.options.beforeBlock, 'before', textDiff)}
                     {modalState.options.afterBlock && (
                       <>
                         <div className="cautious-confirm-diff-arrow">↓</div>
-                        {renderBlockCard(modalState.options.afterBlock, 'after')}
+                        {renderBlockCard(modalState.options.afterBlock, 'after', textDiff)}
                       </>
                     )}
                   </div>
