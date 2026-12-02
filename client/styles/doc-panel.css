@@ -1148,14 +1148,78 @@
   background: transparent;
 }
 
-.doc-block__action-toolbar--left {
-  left: -125px;
-  right: auto;
+/* ─── 左横の6点（掴む＝並び替え／クリック＝メニュー） ─── */
+.doc-block__grip-area {
+  position: absolute;
+  /* 紙の左余白（24px）に置く */
+  left: -22px;
+  top: 3px;
+  z-index: 1001;
 }
 
-.doc-block__action-toolbar--left::before {
-  left: auto;
-  right: -40px;
+.doc-block__grip {
+  width: 18px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+  opacity: 0;
+  transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+
+.doc-block__grip svg {
+  fill: currentColor;
+  pointer-events: none;
+}
+
+/* 行にマウスを乗せたとき・メニューを開いているとき・キーボードで選んだときに見せる */
+.doc-block:hover .doc-block__grip,
+.doc-block__grip.is-open,
+.doc-block__grip:focus-visible {
+  opacity: 1;
+}
+
+.doc-block__grip:hover,
+.doc-block__grip.is-open {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.doc-block__grip:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 1px;
+}
+
+/* マウスのない端末（スマホなど）ではホバーできないので、薄く常に出しておく */
+@media (hover: none) {
+  .doc-block__grip {
+    opacity: 0.5;
+  }
+}
+
+/* 6点をクリックして開くメニュー：6点の上に出し、メニューの真ん中を6点の真ん中（幅18pxの半分＝9px）にそろえる */
+.doc-block__action-toolbar.doc-block__action-toolbar--popup {
+  left: 9px;
+  right: auto;
+  top: auto;
+  bottom: calc(100% + 4px);
+  /* 自分の幅の半分だけ左に戻して、真ん中をそろえる */
+  transform: translateX(-50%);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.doc-block__action-toolbar--popup::before {
+  display: none;
+}
+
+/* 下の「.doc-block:hover .doc-block__action-toolbar」の transform に負けないよう、クラスを重ねて強くしている */
+.doc-block:hover .doc-block__action-toolbar.doc-block__action-toolbar--popup {
+  transform: translateX(-50%);
 }
 
 .doc-block:hover .doc-block__action-toolbar {
@@ -1213,8 +1277,8 @@
     border-radius: var(--radius-sm);
   }
 
-  .doc-block__action-toolbar--left {
-    left: 4px;
+  .doc-block__action-toolbar.doc-block__action-toolbar--popup {
+    left: 9px;
     right: auto;
   }
 

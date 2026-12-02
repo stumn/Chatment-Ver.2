@@ -4,7 +4,7 @@ import type { LoroDoc } from 'loro-crdt';
 import { useBlockEditor } from '../hooks/useBlockEditor';
 import { BlockTimelineCircle } from './BlockTimelineCircle';
 import { BlockTimelineH1Button } from './BlockTimelineH1Button';
-import { BlockActionToolbar } from './BlockActionToolbar';
+import { BlockActionToolbar, GripDotsIcon } from './BlockActionToolbar';
 import { useThemeCustomization } from '../contexts/ThemeCustomizationContext';
 import {
   calculateReactionStats,
@@ -53,7 +53,30 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
   isCautiousMode,
   readOnly = false,
 }) => {
-  const [toolbarSide, setToolbarSide] = useState<'left' | 'right'>('right');
+  // マウスが行の右半分にあるときだけ、右のホバーメニューを出す
+  const [isPointerOnRight, setIsPointerOnRight] = useState(false);
+  // 左の6点をクリックして開くメニュー
+  const [isGripMenuOpen, setIsGripMenuOpen] = useState(false);
+  const gripAreaRef = React.useRef<HTMLDivElement>(null);
+
+  // メニューの外をクリックするか Esc を押したら閉じる
+  React.useEffect(() => {
+    if (!isGripMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (gripAreaRef.current && !gripAreaRef.current.contains(e.target as Node)) {
+        setIsGripMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsGripMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [isGripMenuOpen]);
   const { node, index, loroText, loroMap } = nodeWithIndex;
   const blockIndent = node.indent || 0;
   const blockHeading = node.heading ?? (/^[#＃]/.test(node.content) ? 'h1' : null);
@@ -185,10 +208,11 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     isContentEmpty ? 'doc-block--empty' : '',
   ].filter(Boolean).join(' ');
 
-  const handleBlockMouseEnter = (event: React.MouseEvent<HTMLDivElement>) => {
+  // マウスが動くたびに左右どちらにいるかを調べる（変わったときだけ state を更新するので再描画は少ない）
+  const handleBlockMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
     const { left, width } = event.currentTarget.getBoundingClientRect();
-    const nextSide = event.clientX < left + width / 2 ? 'left' : 'right';
-    setToolbarSide(nextSide);
+    const onRight = event.clientX >= left + width / 2;
+    if (onRight !== isPointerOnRight) setIsPointerOnRight(onRight);
   };
 
   // Render content safely via HTML for contentEditable support without React child fights
@@ -244,9 +268,55 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
       onDragLeave={readOnly ? undefined : onDragLeave}
       onDrop={readOnly ? undefined : onDrop}
       onDragEnd={readOnly ? undefined : onDragEnd}
-      onMouseEnter={handleBlockMouseEnter}
+      onMouseMove={readOnly ? undefined : handleBlockMouseMove}
+      onMouseLeave={readOnly ? undefined : () => setIsPointerOnRight(false)}
       id={`doc-block-${index}`}
     >
+      {/* 左横の6点：掴めば並び替え、クリックすればメニュー（並び替え以外） */}
+      {!readOnly && (
+        <div className="doc-block__grip-area" ref={gripAreaRef}>
+          {/* <button> だと一部のブラウザ（Firefox など）でドラッグを始められないため div にしている */}
+          <div
+            role="button"
+            tabIndex={0}
+            className={`doc-block__grip${isGripMenuOpen ? ' is-open' : ''}`}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsGripMenuOpen(prev => !prev);
+              }
+            }}
+            title="ドラッグで並び替え／クリックでメニュー"
+            aria-label="ドラッグで並び替え、クリックでメニュー"
+            aria-haspopup="menu"
+            aria-expanded={isGripMenuOpen}
+            // 掴める状態にするのは、6点にマウスが乗っている間だけ（本文の文字選択を邪魔しないため）
+            onMouseEnter={() => setIsDraggable(true)}
+            onMouseLeave={() => setIsDraggable(false)}
+            // 押しても入力中の行からカーソルを奪わない
+            onMouseDown={(e) => e.preventDefault()}
+            // ドラッグしたときはブラウザが click を出さないので、ここに来るのは「クリック」だけ
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsGripMenuOpen(prev => !prev);
+            }}
+          >
+            <GripDotsIcon />
+          </div>
+          {isGripMenuOpen && (
+            <BlockActionToolbar
+              showDragHandle={false}
+              blockIndent={blockIndent}
+              blockHeading={blockHeading}
+              blockEmphasis={blockEmphasis}
+              setIsDraggable={setIsDraggable}
+              adjustIndent={adjustIndent}
+              setBlockStyle={setBlockStyle}
+              variant="popup"
+            />
+          )}
+        </div>
+      )}
       {blockHeading === 'h1' ? (
         <BlockTimelineH1Button
           index={index}
@@ -313,7 +383,8 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
           <span className="doc-block__reaction-jump-count">{emojiReactionCount}</span>
         </button>
       )}
-      {!readOnly && (
+      {/* 右側のホバーメニュー（従来どおり）。左の6点メニューが開いている間は出さない */}
+      {!readOnly && isPointerOnRight && !isGripMenuOpen && (
         <BlockActionToolbar
           showDragHandle={showDragHandle}
           blockIndent={blockIndent}
@@ -322,7 +393,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
           setIsDraggable={setIsDraggable}
           adjustIndent={adjustIndent}
           setBlockStyle={setBlockStyle}
-          side={toolbarSide}
+          variant="hover"
         />
       )}
     </div>

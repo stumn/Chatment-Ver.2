@@ -1,5 +1,17 @@
 import React from 'react';
 
+/** 並び替え用の6点アイコン（左の6点と右のホバーメニューで共通） */
+export const GripDotsIcon: React.FC = () => (
+  <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" fill="currentColor" style={{ pointerEvents: 'none' }}>
+    <circle cx="2.5" cy="3" r="1.5" />
+    <circle cx="7.5" cy="3" r="1.5" />
+    <circle cx="2.5" cy="8" r="1.5" />
+    <circle cx="7.5" cy="8" r="1.5" />
+    <circle cx="2.5" cy="13" r="1.5" />
+    <circle cx="7.5" cy="13" r="1.5" />
+  </svg>
+);
+
 interface BlockActionToolbarProps {
   showDragHandle: boolean;
   blockIndent: number;
@@ -8,7 +20,11 @@ interface BlockActionToolbarProps {
   setIsDraggable: (draggable: boolean) => void;
   adjustIndent: (direction: number) => void;
   setBlockStyle: (style: 'h1' | 'normal' | 'fade') => void;
-  side: 'left' | 'right';
+  /**
+   * hover: 行の右側にマウスを乗せたときに出るメニュー（並び替えの6点つき）
+   * popup: 左の6点をクリックしたときに出るメニュー（並び替え以外）
+   */
+  variant: 'hover' | 'popup';
 }
 
 export const BlockActionToolbar: React.FC<BlockActionToolbarProps> = ({
@@ -19,12 +35,12 @@ export const BlockActionToolbar: React.FC<BlockActionToolbarProps> = ({
   setIsDraggable,
   adjustIndent,
   setBlockStyle,
-  side,
+  variant,
 }) => {
   return (
-    <div className={`doc-block__action-toolbar doc-block__action-toolbar--${side}`} onClick={(e) => e.stopPropagation()}>
+    <div className={`doc-block__action-toolbar doc-block__action-toolbar--${variant}`} onClick={(e) => e.stopPropagation()}>
       {/* ドラッグハンドルをツールバーの左側に配置し、高さを縦全体に持たせる */}
-      {showDragHandle && (
+      {showDragHandle && variant === 'hover' && (
         <div
           className="action-toolbar__drag-handle"
           title="ドラッグしてこの行を並び替え"
@@ -43,7 +59,7 @@ export const BlockActionToolbar: React.FC<BlockActionToolbarProps> = ({
             marginRight: '6px',
           }}
         >
-          ⣿
+          <GripDotsIcon />
         </div>
       )}
 
