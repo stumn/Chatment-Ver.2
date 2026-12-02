@@ -99,10 +99,14 @@
   border-radius: var(--radius-sm);
   transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
   position: relative;
-  animation: fadeSlideIn 0.3s ease;
   width: 100%;
   margin-top: 1px;
   margin-bottom: 1px;
+}
+
+/* 現れるときのアニメーションは、新しく作られた行だけ（終わったら DocBlock が外す） */
+.doc-block--entering {
+  animation: fadeSlideIn 0.3s ease;
 }
 
 .doc-block:hover {

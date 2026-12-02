@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react';
 import { findDocScroller, startDragAutoScroll } from '../utils/scrollFollow';
+import { useFlipReorder } from '../hooks/useFlipReorder';
 import type { StreamNodeWithIndex, AuthorInfo } from '../types';
 import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
@@ -97,6 +98,10 @@ export const DocPanel: React.FC<DocPanelProps> = ({
       height: l.bottom - f.top,
     });
   }, [groupStart, groupEnd, nodes, getBlockEl]);
+
+  // 並び替えで順番が変わったら、各行を元の位置から新しい位置へすべらせる（ちらつき防止＋動きを目で追える）
+  const orderedIds = useMemo(() => nodes.map(n => n.id), [nodes]);
+  useFlipReorder(paperRef, orderedIds);
 
   // ドラッグ中だけ、画面の上下の端に近いほど速く自動スクロールする
   // （ブラウザ標準の自動スクロールは遅く、速さも変えられないため）

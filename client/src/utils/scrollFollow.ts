@@ -19,11 +19,18 @@ export function keepInComfortZone(scroller: HTMLElement, el: HTMLElement) {
   const r = el.getBoundingClientRect();
   const margin = Math.min(160, box.height * 0.25);
 
+  // 並び替えのアニメーション（useFlipReorder）ですべっている途中だと、見た目の位置がずれている。
+  // ずらし量を引いて、行が最終的に落ち着く位置で判断する
+  const t = getComputedStyle(el).transform;
+  const shift = t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
+  const top = r.top - shift;
+  const bottom = r.bottom - shift;
+
   let delta = 0;
-  if (r.top < box.top + margin) {
-    delta = r.top - (box.top + margin);
-  } else if (r.bottom > box.bottom - margin) {
-    delta = r.bottom - (box.bottom - margin);
+  if (top < box.top + margin) {
+    delta = top - (box.top + margin);
+  } else if (bottom > box.bottom - margin) {
+    delta = bottom - (box.bottom - margin);
   }
   if (delta !== 0) {
     scroller.scrollBy({ top: delta, behavior: 'smooth' });

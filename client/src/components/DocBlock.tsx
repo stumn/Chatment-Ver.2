@@ -51,6 +51,16 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
   isCautiousMode,
   readOnly = false,
 }) => {
+  // 現れるときのアニメーションは、この行が新しく作られたときだけ付ける。
+  // ブラウザは、並び替えで部品が付け直されるとアニメーションを最初からやり直すため、
+  // 付けたままだと、並び替えのたびに行が一瞬消えて現れ直し、ちらついて見えていた
+  const [isEntering, setIsEntering] = useState(true);
+  // 念のため：アニメーションの終わり（animationend）が届かなくても、少し後に必ず外す
+  React.useEffect(() => {
+    const t = setTimeout(() => setIsEntering(false), 500);
+    return () => clearTimeout(t);
+  }, []);
+
   // マウスが行の右半分にあるときだけ、右のホバーメニューを出す
   const [isPointerOnRight, setIsPointerOnRight] = useState(false);
   // 左の6点をクリックして開くメニュー
@@ -211,6 +221,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     dropIndicator ? `doc-block--drop-${dropIndicator}` : '',
     isDragging ? 'doc-block--dragging' : '',
     isContentEmpty ? 'doc-block--empty' : '',
+    isEntering ? 'doc-block--entering' : '',
   ].filter(Boolean).join(' ');
 
   // マウスが動くたびに左右どちらにいるかを調べる（変わったときだけ state を更新するので再描画は少ない）
@@ -279,6 +290,11 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
       onMouseMove={readOnly ? undefined : handleBlockMouseMove}
       onMouseLeave={readOnly ? undefined : () => setIsPointerOnRight(false)}
       id={`doc-block-${index}`}
+      // 並び替えのとき、行を見分けて元の位置からすべらせるのに使う（DocPanel の useFlipReorder）
+      data-block-id={nodeWithIndex.id}
+      onAnimationEnd={isEntering ? (e) => {
+        if (e.target === e.currentTarget) setIsEntering(false);
+      } : undefined}
     >
       {/* 左横の6点：掴めば並び替え、クリックすればメニュー（並び替え以外） */}
       {!readOnly && (

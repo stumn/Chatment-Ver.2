@@ -20,8 +20,9 @@ interface UseEditorKeystrokesProps {
   onAfterEdit: () => void;
   requestCautiousEditAsync: (actionLabel: string, afterState?: { content?: string; indent?: number; heading?: string | null; emphasis?: number; isDeleted?: boolean }) => Promise<boolean>;
   saveContentAndHeadingOnBlur: () => Promise<void> | void;
-  moveUp: () => void;
-  moveDown: () => void;
+  /** Ctrl + ↑ / ↓。カーソルを戻し終えたら完了する */
+  moveUp: () => Promise<void> | void;
+  moveDown: () => Promise<void> | void;
   contentRef: RefObject<HTMLDivElement | null>;
   isCanceledRef: React.MutableRefObject<boolean>;
   resetPermission: () => void;
@@ -64,6 +65,9 @@ export function useEditorKeystrokes({
   const pendingCaretPosRef = useRef<number | null>(null);
   // 入力欄に入るたびに増やす番号。サーバーの返事が届いたときに、まだ同じ編集の途中かを確かめる
   const focusSessionRef = useRef(0);
+  // Ctrl + ↑ / ↓ で行を動かしている最中か。
+  // 動かすと画面の部品が付け直されてカーソルが一瞬外れるが、編集はまだ続いている
+  const movingRef = useRef(false);
   const blockId = node.blockId || '';
 
   const isChat = node.type === 'chat';
@@ -289,7 +293,29 @@ export function useEditorKeystrokes({
     }, 500);
   }, [confirmingRef, contentRef, finishEditing]);
 
+  /**
+   * Ctrl + ↑ / ↓ で行を動かす。動かしている間はカーソルが外れても「離れた」扱いにしない。
+   * 動かし終えてもカーソルが戻っていなければ（行が消えた等）、ふつうに離れたときの処理をする。
+   */
+  const runMove = useCallback((move: () => Promise<void> | void) => {
+    if (movingRef.current) return; // 前の移動がまだ終わっていない（カーソルを戻す前）
+    movingRef.current = true;
+    Promise.resolve()
+      .then(move)
+      .catch((err) => console.error('[move] 行の移動に失敗しました', err))
+      .finally(() => {
+        movingRef.current = false;
+        if (isFocusedRef.current && document.activeElement !== contentRef.current) {
+          finishEditing();
+        }
+      });
+  }, [contentRef, finishEditing]);
+
   const handleBlur = useCallback(() => {
+    // Ctrl + ↑ / ↓ で行を動かしたために、カーソルが一瞬外れただけなら、編集はまだ続いている。
+    // ここで保存すると、並び替えの途中の「行の番号」で保存先を決めてしまい、別の行に書き込むおそれがある。
+    // 動かし終えたらカーソルが戻ってくるので、何もしない（戻らなかったときは runMove が後始末する）
+    if (movingRef.current) return;
     // Tab・Enter などのキー操作で慎重モードの確認画面が開き、そちらにカーソルを取られただけなら、
     // 編集はまだ続いている。保存も「編集を終えた」の連絡もせず、画面もそのままにする。
     // （以前はここで保存しようとして2つ目の確認画面がキャンセル扱いになり、
@@ -626,14 +652,14 @@ export function useEditorKeystrokes({
       if (e.ctrlKey) {
         e.preventDefault();
         // 字下げした行も動かせる（ぶら下がる行ごと動く。動き方はドラッグと同じ決まり）
-        moveUp();
+        runMove(moveUp);
       } else {
         focusNextBlock(-1);
       }
     } else if (e.key === 'ArrowDown' && !e.shiftKey) {
       if (e.ctrlKey) {
         e.preventDefault();
-        moveDown();
+        runMove(moveDown);
       } else {
         focusNextBlock(1);
       }
@@ -657,7 +683,7 @@ export function useEditorKeystrokes({
         }
       }
     }
-  }, [doc, index, currentAuthorInfo, defaultEmphasis, onAfterEdit, moveUp, moveDown, focusNextBlock, getSelectionRange, setCaretAt, loroMap, blockIndent, requestCautiousEditAsync, isFirstInDoc, blockHeading, contentRef, blockId, editBaseRef]);
+  }, [doc, index, currentAuthorInfo, defaultEmphasis, onAfterEdit, runMove, moveUp, moveDown, focusNextBlock, getSelectionRange, setCaretAt, loroMap, blockIndent, requestCautiousEditAsync, isFirstInDoc, blockHeading, contentRef, blockId, editBaseRef]);
 
   // DOM再描画やReactレンダリング直後にキャレット位置を復元するパトロール用Effect
   useEffect(() => {

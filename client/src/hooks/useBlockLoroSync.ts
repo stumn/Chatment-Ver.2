@@ -4,6 +4,7 @@ import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
 import { updateDocContent, moveNodeByKeyboard, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
 import { emitUserAction } from '../loro/sync-client';
 import { findDocScroller, keepInComfortZone } from '../utils/scrollFollow';
+import { hintKeyboardReorder } from './useFlipReorder';
 
 /** el の中の、先頭から offset 文字目にカーソルを置く（文字数が足りなければ末尾） */
 function placeCaret(el: HTMLElement, offset: number) {
@@ -116,7 +117,7 @@ export function useBlockLoroSync({
    * （以前は「1つ上/下の位置」にカーソルを戻していたため、グループを飛び越えると
    *   別の行にカーソルが移り、次の Ctrl + ↓ でその別の行が動いてしまっていた）
    */
-  const moveByKeyboard = useCallback((direction: -1 | 1) => {
+  const moveByKeyboard = useCallback(async (direction: -1 | 1): Promise<void> => {
     if (!doc) return;
     // 行の中のどこにカーソルがあったかを覚えておき、動かしたあとも同じ場所に戻す
     const sel = window.getSelection();
@@ -128,20 +129,40 @@ export function useBlockLoroSync({
       caretOffset = r.toString().length;
     }
 
+    hintKeyboardReorder(); // 行のすべり方を静かにする
     const newIndex = moveNodeByKeyboard(doc, index, direction, currentAuthorInfo);
     if (newIndex === null) return; // 端に着いた
     onAfterEdit();
-    setTimeout(() => {
-      const movedBlock = document.getElementById(`doc-block-${newIndex}`);
-      const movedContent = movedBlock?.querySelector('.doc-block__content') as HTMLElement | null;
-      if (!movedContent || !movedBlock) return;
-      // focus のときのブラウザのスクロール（行が少しでも見えていれば動かない）は止め、
-      // 代わりに、行が画面の端に近づいたら、なめらかにスクロールして見やすい位置に保つ
-      movedContent.focus({ preventScroll: true });
-      placeCaret(movedContent, caretOffset);
-      const scroller = findDocScroller(movedBlock);
-      if (scroller) keepInComfortZone(scroller, movedBlock);
-    }, 50);
+
+    // 行の部品は並び替えても同じもの（key が blockId で変わらない）なので、
+    // 番号で探し直さず、自分の入力欄にそのままカーソルを戻す。
+    // ただし、画面の並び替え（React が部品を付け直す）が終わる前に戻すと、
+    // 付け直しでまたカーソルが外れてしまう。並びが新しい位置になったことを確かめてから戻す。
+    // （以前は 50ms 待ってから「新しい位置の番号」の行を探していたため、描き直しが遅れると
+    //   カーソルが別の行に入ったり、外れたまま止まったりしていた）
+    const content = contentRef.current;
+    if (!content) return;
+    await new Promise<void>((resolve) => {
+      let frames = 0;
+      const check = () => {
+        const block = content.closest('.doc-block');
+        if (!content.isConnected || block?.id === `doc-block-${newIndex}` || ++frames > 30) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+    if (!content.isConnected) return;
+
+    // focus のときのブラウザのスクロール（行が少しでも見えていれば動かない）は止め、
+    // 代わりに、行が画面の端に近づいたら、なめらかにスクロールして見やすい位置に保つ
+    if (document.activeElement !== content) content.focus({ preventScroll: true });
+    placeCaret(content, caretOffset);
+    const block = content.closest('.doc-block') as HTMLElement | null;
+    const scroller = findDocScroller(block);
+    if (scroller && block) keepInComfortZone(scroller, block);
   }, [doc, index, onAfterEdit, currentAuthorInfo, contentRef]);
 
   const moveUp = useCallback(() => moveByKeyboard(-1), [moveByKeyboard]);
