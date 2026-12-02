@@ -25,8 +25,7 @@ import { LogoutDialog } from './components/LogoutDialog';
 import { clearLoginInfo } from './loro/local-storage';
 import type { RoomStatus } from './loro/sync-client';
 
-<<<<<<< Updated upstream
-export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false }) => {
+export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false, roomStatus: initialRoomStatus = 'open' }) => {
   // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
   const canOpenSummary = summaryPublic || isAdmin;
   const openSummary = useCallback(() => {
@@ -35,9 +34,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     if (isAdmin) params.set('admin', 'true');
     window.open(`/?${params}#${docId}`, '_blank', 'noopener');
   }, [docId, isAdmin]);
-=======
-export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, roomStatus: initialRoomStatus = 'open' }) => {
->>>>>>> Stashed changes
   const [realName, setRealName] = useState<string | null>(() => {
     try {
       return sessionStorage.getItem('chatment-real-name') || null;
@@ -1125,11 +1121,8 @@ export const App: React.FC = () => {
     isAdmin: boolean;
     title: string;
     expectedParticipants?: number;
-<<<<<<< Updated upstream
     summaryPublic?: boolean;
-=======
     status: RoomStatus;
->>>>>>> Stashed changes
   }>({
     loading: true,
     error: null,
@@ -1169,11 +1162,8 @@ export const App: React.FC = () => {
         isAdmin: isAdminParam,
         title: room.title || 'Chatment',
         expectedParticipants: room.expectedParticipants || 50,
-<<<<<<< Updated upstream
         summaryPublic: !!room.summaryPublic,
-=======
         status: room.status === 'closed' || room.status === 'hidden' ? room.status : 'open',
->>>>>>> Stashed changes
       });
     } catch (err: any) {
       setRoomState({

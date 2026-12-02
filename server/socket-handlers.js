@@ -250,18 +250,10 @@ function registerSocketHandlers(io, helpers) {
           { $setOnInsert: { userName } },
           { upsert: true }
         );
-<<<<<<< Updated upstream
-
-        socket.userName = userName;
-        socket.userAttribute = attribute;
-        socket.userAgeGroup = ageGroup;
-        socket.emit('login-ack', { userName, colorIndex: assignedColorIndex });
-        // 名前が分かる前に届いていた比率を、ここで記録する
-        flushRatioState(socket);
-=======
         const isNew = result.upsertedCount > 0;
         socket.emit('login-ack', { userName });
->>>>>>> Stashed changes
+        // 名前が分かる前に届いていた比率を、ここで記録する
+        flushRatioState(socket);
 
         await saveSystemLog(
           'info',
@@ -302,7 +294,7 @@ function registerSocketHandlers(io, helpers) {
         if (socket.device !== 'mobile') socket.join(ratioRoomOf(docId));
         socket.docId = docId;
         socket.roomId = room._id.toString();
-<<<<<<< Updated upstream
+        socket.emit('room-status', room.status);
         // 入室の処理中（docId が決まる前）に届いた比率を、ここで共有・記録する
         if (typeof socket.ratioBeforeJoin === 'number') {
           const pendingRatio = socket.ratioBeforeJoin;
@@ -310,9 +302,6 @@ function registerSocketHandlers(io, helpers) {
           applyRatio(socket, pendingRatio);
         }
         queueMobilePanel(socket);
-=======
-        socket.emit('room-status', room.status);
->>>>>>> Stashed changes
         console.log(`[WS] ${socket.id} joined doc "${docId}" (admin: ${isAdmin})`);
         await saveSystemLog(
           'info',

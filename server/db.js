@@ -118,8 +118,4 @@ async function connectDB() {
   }
 }
 
-<<<<<<< Updated upstream
-module.exports = { connectDB, DocumentSnapshot, User, Room, SystemLog, UserActionLog, SummarySnapshot };
-=======
-module.exports = { connectDB, DocumentSnapshot, User, Room, RoomMember, SystemLog, UserActionLog };
->>>>>>> Stashed changes
+module.exports = { connectDB, DocumentSnapshot, User, Room, RoomMember, SystemLog, UserActionLog, SummarySnapshot };
