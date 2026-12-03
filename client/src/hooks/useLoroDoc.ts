@@ -44,7 +44,6 @@ export function useLoroDoc(
   const [roomError, setRoomError] = useState<RoomError | null>(null);
   // サーバーでの読み込み・保存がうまくいっていない
   const [hasSyncProblem, setHasSyncProblem] = useState(false);
-  const [ratioBands, setRatioBands] = useState<number[]>([]);
   const [isReady, setIsReady] = useState(false);
   const [hasReceivedServerSnapshot, setHasReceivedServerSnapshot] = useState(false);
   const autoSaveRef = useRef<ReturnType<typeof createAutoSave> | null>(null);
@@ -144,9 +143,6 @@ export function useLoroDoc(
         const myId = getSocketId();
         setRatios(ratioArray.filter(r => r.id !== myId));
       },
-      onRatioBandsChange: (bands) => {
-        setRatioBands(bands);
-      },
       onRoomStatusChange: setRoomStatus,
       onRoomError: setRoomError,
       onSyncProblemChange: setHasSyncProblem,
@@ -178,7 +174,6 @@ export function useLoroDoc(
     triggerSave,
     docId,
     ratios,
-    ratioBands,
     canUndo,
     canRedo,
     nextUndoTarget,

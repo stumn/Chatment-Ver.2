@@ -18,6 +18,8 @@ interface SummaryGroup {
   label: [string, string];
   rule: string;
   people: number;
+  /** そのグループのうち、期間中に自分で仕切りを一度も動かさなかった人 */
+  notMovedPeople: number;
   chatPosts: number;
   docPosts: number;
 }
@@ -31,6 +33,7 @@ interface SummaryData {
     totalPeople: number;
     unknownPeople: number;
     mobilePeople: number;
+    notMovedPeople: number;
     unknownPosts: { chat: number; doc: number };
     mobilePosts: { chat: number; doc: number };
     includesDeletedPosts: boolean;
@@ -175,6 +178,15 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                   グループの基準：{data.groups.map((g) => `${g.label.join('')}＝${g.rule}`).join('、')}。
                   期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。
                 </li>
+                <li>
+                  そのうち、期間中に自分で仕切りを一度も動かさなかった人：{n.notMovedPeople}人
+                  {n.notMovedPeople > 0 && (
+                    <>
+                      （{data.groups.filter((g) => g.notMovedPeople > 0).map((g) => `${g.label.join('')} ${g.notMovedPeople}人`).join('、')}）
+                    </>
+                  )}
+                  。ジャンプで自動的に動いた分は、動かしたことに数えていません。
+                </li>
                 <li>比率が分からない人：{n.unknownPeople}人（5グループには含めていません）</li>
                 <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
                 <li>期間中の参加者：合計{n.totalPeople}人</li>
@@ -213,7 +225,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 <section className="summary-card">
                   <h2>仕切り位置のヒートマップ</h2>
                   <p className="summary-card__sub">
-                    横が時刻、縦が仕切りの位置（16の帯）。色が濃いほど、その位置に多くの人がいました（{Math.round(timeline.binMs / 60000)}分ごとの平均人数）
+                    横が時刻、縦が仕切りの位置（20の帯）。色が濃いほど、その位置に多くの人がいました（{Math.round(timeline.binMs / 60000)}分ごとの平均人数）
                   </p>
                   <Heatmap data={timeline} />
                   <ul className="summary-notes">

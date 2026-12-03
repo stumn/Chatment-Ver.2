@@ -11,7 +11,7 @@ const { Loro, LoroMap } = require('loro-crdt');
 
 // ─── 設定デフォルト値 ───
 const DEFAULT_URL = process.env.SERVER_URL || 'http://localhost:3005';
-const NUM_BANDS = 16;
+const NUM_BANDS = 20;
 const SIMULATED_EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '✨', '🔥'];
 
 // ─── 引数解析 ───
@@ -457,7 +457,7 @@ async function run() {
   }
 
   // ─── ターミナル側 リアルタイムヒストグラム表示 ───
-  // ブラウザ画面の帯集計（Band 0〜15）と手元で一目で照合できるようにする
+  // ブラウザ画面の帯集計（Band 0〜19）と手元で一目で照合できるようにする
   const statsInterval = setInterval(() => {
     const activeClients = clients.filter((c) => c.isConnected);
     const bands = new Array(NUM_BANDS).fill(0);

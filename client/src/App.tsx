@@ -214,7 +214,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     hasReceivedServerSnapshot,
     triggerSave,
     ratios,
-    ratioBands,
     undo,
     redo,
     canUndo,
@@ -409,7 +408,8 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
       emitUserAction({
         type: 'ratio-change',
         before: { ratio },
-        after: { ratio: nextRatio },
+        // cause: サマリーで「自分で動かした」操作と区別するための印
+        after: { ratio: nextRatio, cause: 'jump' },
         actionDetails: `ジャンプによりスプリット比率を ${Math.round(nextRatio * 100)}% に変更しました`,
       });
       lastLoggedRatio.current = nextRatio;

@@ -24,9 +24,12 @@ test('グループの境目（チャット側の割合で分ける）', () => {
   assert.equal(groupIndexOfRatio(0.0), 0); // チャット100%
   assert.equal(groupIndexOfRatio(0.1), 0); // チャット90% → だけ
   assert.equal(groupIndexOfRatio(0.11), 1);
-  assert.equal(groupIndexOfRatio(0.4), 1); // チャット60% → 多め
-  assert.equal(groupIndexOfRatio(0.5), 2);
-  assert.equal(groupIndexOfRatio(0.6), 3); // ドキュメント60% → ドキュメント多め
+  assert.equal(groupIndexOfRatio(0.35), 1); // チャット65% → 多め
+  assert.equal(groupIndexOfRatio(0.36), 2); // チャット64% → 半々
+  assert.equal(groupIndexOfRatio(0.4), 2); // チャット60% → 半々
+  assert.equal(groupIndexOfRatio(0.5), 2); // 最初の位置
+  assert.equal(groupIndexOfRatio(0.64), 2);
+  assert.equal(groupIndexOfRatio(0.65), 3); // ドキュメント65% → ドキュメント多め
   assert.equal(groupIndexOfRatio(0.9), 4); // ドキュメント90% → だけ
   assert.equal(groupIndexOfRatio(1.0), 4);
 });
@@ -158,10 +161,19 @@ test('computeSummary：人数・投稿・注記と、日ごとの期間', () => 
 // ─── 時間の流れ ───
 const { computeTimeline, chooseBinMs, bandIndexOfRatio } = require('../summary');
 
-test('帯の番号（上端=チャット100% が 0、16本）', () => {
+test('帯の番号（上端=チャット100% が 0、20本）', () => {
   assert.equal(bandIndexOfRatio(0), 0);
-  assert.equal(bandIndexOfRatio(0.5), 8);
-  assert.equal(bandIndexOfRatio(1), 15);
+  assert.equal(bandIndexOfRatio(0.5), 10);
+  assert.equal(bandIndexOfRatio(1), 19);
+});
+
+test('グループの境目（10・40・60・90%）が、帯の切れ目に重なる', () => {
+  // 境目の帯は、どれか1つのグループの中だけに入っている
+  for (let band = 0; band < 20; band++) {
+    const lo = band / 20 + 0.001;
+    const hi = (band + 1) / 20 - 0.001;
+    assert.equal(groupIndexOfRatio(lo), groupIndexOfRatio(hi), `帯 ${band} がグループをまたいでいる`);
+  }
 });
 
 test('区切りの長さは60本前後になるように選ぶ', () => {
@@ -186,7 +198,7 @@ test('computeTimeline：区切りごとの平均人数と、管理者用の個�
   assert.deepEqual(tl.bins[15].groups, [1, 0, 0, 0, 0]); // b はスマホへ
   assert.equal(tl.bins[15].mobile, 1);
   assert.equal(tl.bins[0].bands[0], 1); // a は一番上の帯
-  assert.equal(tl.bins[0].bands[8], 1); // b は真ん中の帯
+  assert.equal(tl.bins[0].bands[10], 1); // b は真ん中の帯
   const a = tl.people.find((p) => p.name === 'a');
   assert.equal(a.group, 0);
   assert.equal(a.chatPosts, 1);
@@ -210,4 +222,38 @@ test('computeTimeline：その日に誰もいなければ空', () => {
   const tl = computeTimeline({ actionLogs: [state('a', 0, 0)], systemLogs: [disconnect('a', 5)], period: '2026-12-25', now: T0 + 60 * MIN });
   assert.equal(tl.range, null);
   assert.deepEqual(tl.bins, []);
+});
+
+// ─── 自分で仕切りを動かしたか ───
+const { isOwnMove } = require('../summary');
+
+test('自分で動かした操作：ドラッグ・ダブルクリック・丸のクリック。ジャンプと、前後が同じものは除く', () => {
+  const log = (type, before, after, extra = {}) => ({ type, author: 'a', timestamp: at(0), before, after, ...extra });
+  assert.equal(isOwnMove(log('split-drag-end', 0.5, 0.3)), true);
+  assert.equal(isOwnMove(log('split-drag-end', 0.5, 0.5)), false); // つまんだだけ
+  assert.equal(isOwnMove(log('telomere-click', { ratio: 0.5 }, { ratio: 0.8 })), true);
+  assert.equal(isOwnMove(log('ratio-change', { ratio: 0.3 }, { ratio: 0.5 })), true); // ダブルクリック
+  assert.equal(isOwnMove(log('ratio-change', { ratio: 0.5 }, { ratio: 0.5 })), false); // 半々でダブルクリック
+  assert.equal(isOwnMove(log('ratio-change', { ratio: 0.1 }, { ratio: 0.4, cause: 'jump' })), false);
+  assert.equal(isOwnMove(log('ratio-change', { ratio: 0.1 }, { ratio: 0.4 }, { actionDetails: 'ジャンプによりスプリット比率を 40% に変更しました' })), false);
+  assert.equal(isOwnMove(log('split-drag-start', 0.5, undefined)), false); // つまみ始めだけでは数えない
+});
+
+test('computeSummary：仕切りを一度も動かさなかった人を、グループごとと合計で数える', () => {
+  const actionLogs = [
+    state('still', 0, 0.5), // 動かさない → 半々・動かさなかった人
+    state('mover', 0, 0.5),
+    { type: 'split-drag-end', author: 'mover', timestamp: at(1), before: 0.5, after: 0.05 },
+    state('mover', 2, 0.05), // 動かした → チャットだけ
+    state('jumped', 0, 0.1),
+    { type: 'ratio-change', author: 'jumped', timestamp: at(1), before: { ratio: 0.1 }, after: { ratio: 0.3, cause: 'jump' } },
+    state('jumped', 1, 0.3), // ジャンプで動いただけ → チャット多め・動かさなかった人
+    state('phone', 0, 0, 'mobile', 'chat'), // スマホは数えない
+  ];
+  const systemLogs = ['still', 'mover', 'jumped', 'phone'].map((n) => disconnect(n, 30));
+  const r = computeSummary({ actionLogs, systemLogs, period: 'all', now: T0 + 60 * MIN });
+  assert.deepEqual(r.groups.map((g) => g.people), [1, 1, 1, 0, 0]);
+  assert.deepEqual(r.groups.map((g) => g.notMovedPeople), [0, 1, 1, 0, 0]);
+  assert.equal(r.notes.notMovedPeople, 2);
+  assert.equal(r.notes.mobilePeople, 1);
 });

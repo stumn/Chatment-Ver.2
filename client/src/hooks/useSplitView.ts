@@ -1,7 +1,9 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { saveSplitRatio, loadSplitRatio } from '../loro/local-storage';
 
-const DEFAULT_RATIO = 0.4; // 40% doc, 60% chat
+// 最初の位置は半々。サマリーの「半々」グループ（チャット35〜65%）の真ん中に入るようにしている。
+// （以前は 0.4 で、ちょうど「半々」と「チャット多め」の境目だった）
+const DEFAULT_RATIO = 0.5;
 const MIN_RATIO = 0.0;
 const MAX_RATIO = 1.0;
 

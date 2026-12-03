@@ -26,6 +26,18 @@
   --accent-secondary-hover: #292524;
   --split-chat: #e8793a;
   --split-doc: #3b82f6;
+  /*
+   * 仕切りの位置の5段階の色（丸＝テロメア と、サマリーの5グループで共通。ライト・ダーク共通）
+   * 両端はインデント記号の色（--split-chat / --split-doc）そのもの。
+   * 「多め」は、それに白を30%混ぜた色。白い背景で灰色と同じくらい見えるよう、白は30%に抑えている
+   * （白45%だと、薄いオレンジが白い背景に溶けて見えにくかった）。
+   * 段階の境目は server/summary.js の groupIndexOfRatio と同じ（チャット90%・65%・35%・10%）。
+   */
+  --ratio-chat-only: var(--split-chat);
+  --ratio-chat-more: color-mix(in oklch, var(--split-chat) 70%, white);
+  --ratio-half: #a8a8a8;
+  --ratio-doc-more: color-mix(in oklch, var(--split-doc) 70%, white);
+  --ratio-doc-only: var(--split-doc);
   --minimap-row-pitch: 6px;
   --minimap-marker-size: 5px;
   --minimap-line-width: 2px;

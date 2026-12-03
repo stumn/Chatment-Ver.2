@@ -1,26 +1,22 @@
 /* ─── サマリー画面 ─── */
 
 /*
- * グラフの色（検証ツールで、色覚の多様性・明るさの帯を確認済み）
- * チャット側＝橙系、半々＝緑、ドキュメント側＝青系
+ * グラフの色
+ * 5グループの色は、ルーム画面の仕切りの丸（テロメア）と同じ（index.css の --ratio-*）。
+ * ライト・ダークで共通。
  */
 .summary-page {
-  --sum-chat-only: #c2410c;
-  --sum-chat-more: #f5a06a;
-  --sum-half: #1f7a3a;
-  --sum-doc-more: #7fb2f5;
-  --sum-doc-only: #1d4ed8;
+  --sum-chat-only: var(--ratio-chat-only);
+  --sum-chat-more: var(--ratio-chat-more);
+  --sum-half: var(--ratio-half);
+  --sum-doc-more: var(--ratio-doc-more);
+  --sum-doc-only: var(--ratio-doc-only);
   --sum-series-chat: #e8793a;
   --sum-series-doc: #3b82f6;
   --sum-heat: #7c3aed; /* ヒートマップ（1色の濃淡） */
 }
 
 [data-theme="dark"] .summary-page {
-  --sum-chat-only: #e6773c;
-  --sum-chat-more: #9c4a24;
-  --sum-half: #3aa856;
-  --sum-doc-more: #3563c4;
-  --sum-doc-only: #6c9eee;
   --sum-series-chat: #e0713a;
   --sum-series-doc: #5b8fe8;
   --sum-heat: #b794f6;

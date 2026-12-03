@@ -3,12 +3,12 @@ import { NUM_BANDS, bandLabel, fmtPeople, hhmm, timeTickIndexes, useContainerWid
 
 /**
  * 仕切り位置のヒートマップ
- * - 横：時間（区切りごと）、縦：仕切りの位置の16の帯（上端=チャット100%、下端=ドキュメント100%）
+ * - 横：時間（区切りごと）、縦：仕切りの位置の20の帯（上端=チャット100%、下端=ドキュメント100%）
  * - 色の濃さ：その帯にいた平均人数（1色の濃淡。薄い=少ない、濃い=多い）
  */
 
 const MARGIN = { top: 8, right: 8, bottom: 26, left: 92 };
-const ROW_H = 13;
+const ROW_H = 12; // 20帯で高さ240px
 const GAP = 1; // セルどうしのすき間
 
 export const Heatmap: React.FC<{ data: TimelineData }> = ({ data }) => {
@@ -33,7 +33,7 @@ export const Heatmap: React.FC<{ data: TimelineData }> = ({ data }) => {
   return (
     <div className="heatmap">
       <div className="bar-chart__plot" ref={ref} onMouseLeave={() => setHover(null)}>
-        <svg width={width} height={height} role="img" aria-label="時間ごとの、仕切りの位置（16の帯）にいた平均人数のヒートマップ">
+        <svg width={width} height={height} role="img" aria-label="時間ごとの、仕切りの位置（20の帯）にいた平均人数のヒートマップ">
           {/* 背景（空のセルの場所が分かるように、ごく薄く） */}
           <rect className="heatmap__bg" x={MARGIN.left} y={MARGIN.top} width={plotW} height={plotH} />
           {bins.map((b, col) =>

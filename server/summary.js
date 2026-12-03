@@ -19,9 +19,9 @@ const MIN_VALID_TIME = Date.UTC(2020, 0, 1);
 /** 5つのグループ（チャット側の割合で分ける） */
 const GROUPS = [
   { key: 'chat-only', label: ['チャット', 'だけ'], rule: 'チャット90%以上' },
-  { key: 'chat-more', label: ['チャット', '多め'], rule: 'チャット60〜90%' },
-  { key: 'half', label: ['半々', ''], rule: 'チャット40〜60%' },
-  { key: 'doc-more', label: ['ドキュメント', '多め'], rule: 'ドキュメント60〜90%' },
+  { key: 'chat-more', label: ['チャット', '多め'], rule: 'チャット65〜90%' },
+  { key: 'half', label: ['半々', ''], rule: 'チャット35〜65%' },
+  { key: 'doc-more', label: ['ドキュメント', '多め'], rule: 'ドキュメント65〜90%' },
   { key: 'doc-only', label: ['ドキュメント', 'だけ'], rule: 'ドキュメント90%以上' },
 ];
 const HALF_INDEX = 2;
@@ -39,13 +39,16 @@ const hasText = (s) => typeof s === 'string' && s.replace(/[\s　]+/g, '').lengt
 const isValidAuthor = (a) => typeof a === 'string' && a !== '' && a !== 'unknown' && a !== 'admin';
 const isRatio = (v) => typeof v === 'number' && !isNaN(v) && v >= 0 && v <= 1;
 
-/** ratio(ドキュメント側) → 0〜4 のグループ番号 */
+/**
+ * ratio(ドキュメント側) → 0〜4 のグループ番号。
+ * ルーム画面の丸（client/src/utils/splitColor.ts の ratioStepIndex）と同じ境目。変えるときは両方そろえる。
+ */
 function groupIndexOfRatio(docRatio) {
   // 小数の誤差で境目がずれないよう、0.1%単位に丸めてから比べる
   const chat = Math.round((1 - docRatio) * 1000) / 1000;
   if (chat >= 0.9) return 0;
-  if (chat >= 0.6) return 1;
-  if (chat > 0.4) return 2;
+  if (chat >= 0.65) return 1;
+  if (chat > 0.35) return 2;
   if (chat > 0.1) return 3;
   return 4;
 }
@@ -203,6 +206,40 @@ function classifyPerson(segments, from, to) {
   return { kind: 'group', index: closest.length === 1 ? closest[0] : HALF_INDEX };
 }
 
+// ─── 自分で仕切りを動かしたか ─────────────────────────────
+
+/** 自分で仕切りを動かしたときに残るログ（ドラッグ・ダブルクリック・丸のクリック） */
+const MOVE_LOG_TYPES = ['split-drag-end', 'ratio-change', 'telomere-click'];
+
+/**
+ * 1件のログが「自分で仕切りを動かした」ものか。
+ * - ジャンプで自動的に動いたもの（ratio-change）は除く。
+ *   印（after.cause === 'jump'）があればそれで、古いログは説明文で見分ける。
+ * - 前後の比率が同じ（つまんだだけ、半々でダブルクリックした等）は、動かしていないとみなす。
+ */
+function isOwnMove(l) {
+  if (!MOVE_LOG_TYPES.includes(l.type)) return false;
+  if (l.type === 'ratio-change') {
+    if (l.after?.cause === 'jump') return false;
+    if (typeof l.actionDetails === 'string' && l.actionDetails.startsWith('ジャンプにより')) return false;
+  }
+  const before = typeof l.before === 'number' ? l.before : l.before?.ratio;
+  const after = typeof l.after === 'number' ? l.after : l.after?.ratio;
+  if (isRatio(before) && isRatio(after) && Math.abs(before - after) < 0.001) return false;
+  return true;
+}
+
+/** 期間 [from, to) の中で、自分で仕切りを動かしたことがある人の名前 */
+function collectMovers(actionLogs, from, to) {
+  const movers = new Set();
+  for (const l of actionLogs) {
+    if (!isValidAuthor(l.author) || !isOwnMove(l)) continue;
+    const t = toMs(l.timestamp);
+    if (t >= from && t < to) movers.add(l.author);
+  }
+  return movers;
+}
+
 // ─── 投稿の数え方 ─────────────────────────────────────────
 
 /**
@@ -278,18 +315,26 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
     if (!people.has(p.author)) people.set(p.author, { kind: 'unknown' });
   }
 
-  const groups = GROUPS.map((g) => ({ ...g, people: 0, chatPosts: 0, docPosts: 0 }));
+  const movers = collectMovers(actionLogs, from, to);
+  // notMovedPeople：そのグループのうち、期間中に自分で仕切りを一度も動かさなかった人
+  const groups = GROUPS.map((g) => ({ ...g, people: 0, notMovedPeople: 0, chatPosts: 0, docPosts: 0 }));
   const notes = {
     totalPeople: people.size,
     unknownPeople: 0,
     mobilePeople: 0,
+    notMovedPeople: 0, // 5グループの人のうち、期間中に自分で仕切りを一度も動かさなかった人
     unknownPosts: { chat: 0, doc: 0 },
     mobilePosts: { chat: 0, doc: 0 },
     includesDeletedPosts: true,
   };
-  for (const c of people.values()) {
-    if (c.kind === 'group') groups[c.index].people++;
-    else if (c.kind === 'mobile') notes.mobilePeople++;
+  for (const [name, c] of people) {
+    if (c.kind === 'group') {
+      groups[c.index].people++;
+      if (!movers.has(name)) {
+        groups[c.index].notMovedPeople++;
+        notes.notMovedPeople++;
+      }
+    } else if (c.kind === 'mobile') notes.mobilePeople++;
     else notes.unknownPeople++;
   }
   for (const p of posts) {
@@ -305,12 +350,12 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
 
 // ─── 時間の流れ（ヒートマップ・割合の推移・個人の推移） ───
 
-const NUM_BANDS = 16; // 仕切りの丸（テロメア）と同じ帯の数
+const NUM_BANDS = 20; // 仕切りの丸（テロメア）と同じ帯の数（1つの帯が5%。グループの境目が帯の切れ目に重なる）
 const BIN_CANDIDATES_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360];
 const TARGET_BINS = 60;
 const MIN_MS = 60 * 1000;
 
-/** ratio(ドキュメント側) → 0〜15 の帯番号（上端=チャット100% が 0） */
+/** ratio(ドキュメント側) → 0〜19 の帯番号（上端=チャット100% が 0） */
 function bandIndexOfRatio(docRatio) {
   return Math.min(NUM_BANDS - 1, Math.max(0, Math.floor(docRatio * NUM_BANDS)));
 }
@@ -325,7 +370,7 @@ const round2 = (v) => Math.round(v * 100) / 100;
 
 /**
  * 1日の中の時間の流れを計算する（純粋な関数）。
- * - bins：区切りごとの「平均人数」。帯（16）とグループ（5）ごと。スマホと比率不明は別に数える。
+ * - bins：区切りごとの「平均人数」。帯（20）とグループ（5）ごと。スマホと比率不明は別に数える。
  *   平均人数 = その区切りの中にいた時間の合計 ÷ 区切りの長さ
  * - people：includePeople のときだけ。1人ずつの区間（名前つき。管理者用）
  */
@@ -417,7 +462,8 @@ async function fetchRoomLogs({ UserActionLog, SystemLog }, docId) {
   const [actionLogs, systemLogs] = await Promise.all([
     UserActionLog.find(
       { docId, type: { $in: [...RATIO_LOG_TYPES, ...POST_LOG_TYPES] } },
-      { _id: 0, type: 1, author: 1, timestamp: 1, before: 1, after: 1, targetId: 1, contentPreview: 1 }
+      // actionDetails は、古いログでジャンプによる仕切りの移動を見分けるために読む
+      { _id: 0, type: 1, author: 1, timestamp: 1, before: 1, after: 1, targetId: 1, contentPreview: 1, actionDetails: 1 }
     ).lean(),
     SystemLog.find(
       {
@@ -456,6 +502,8 @@ module.exports = {
   jstDayRange,
   buildTimelines,
   classifyPerson,
+  isOwnMove,
+  collectMovers,
   extractPosts,
   listDays,
   computeSummary,

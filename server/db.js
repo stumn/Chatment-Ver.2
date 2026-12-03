@@ -99,7 +99,7 @@ const summarySnapshotSchema = new mongoose.Schema({
   source: { type: String, enum: ['manual', 'auto'], required: true },
   note: { type: String, default: '' },          // 手動のときのメモ
   reason: { type: String, default: '' },        // 自動のときの理由
-  bands: [{ type: Number }],                    // 16の帯ごとの人数（上端=チャット100%）
+  bands: [{ type: Number }],                    // 帯ごとの人数（上端=チャット100%）。2026-12 以降は20帯、それより前の記録は16帯
   groups: [{ type: Number }],                   // 5グループごとの人数
   total: { type: Number, default: 0 },
   change: { type: Number, default: null },      // 自動のとき：前の分布からの変化量（0〜1）

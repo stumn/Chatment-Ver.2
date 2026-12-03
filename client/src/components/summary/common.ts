@@ -12,7 +12,7 @@ export const GROUP_COLORS = [
 ];
 export const GROUP_COLOR_BY_KEY: Record<string, string> = Object.fromEntries(GROUP_KEYS.map((k, i) => [k, GROUP_COLORS[i]]));
 
-export const NUM_BANDS = 16;
+export const NUM_BANDS = 20; // サーバー（summary.js）の NUM_BANDS と同じにする
 
 /** 時刻（ミリ秒）→ 日本時間の「10:05」 */
 export function hhmm(ms: number): string {

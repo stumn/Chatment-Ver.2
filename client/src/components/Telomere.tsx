@@ -11,10 +11,10 @@ export interface TelomereProps {
 
 // 調整可能な定数 (丸の基本サイズを元に戻して視認性を確保)
 export const TELOMERE_CONFIG = {
-  NUM_BANDS: 16,
+  NUM_BANDS: 20,           // 帯の数（1つの帯が5%）。グループ（色の5段階）の境目（チャット10・35・65・90%）が帯の切れ目に重なる
   R_MY: 9,                // 自分の丸の外枠半径 (px, 外枠直径 18px, 内側丸直径 12px)
   R_MIN: 9,               // 集約丸の最小半径 (px, 直径 18px)
-  R_MAX: 20,              // 集約丸の最大半径 (px, 直径 40px)
+  R_MAX: 16,              // 集約丸の最大半径 (px, 直径 32px)。帯の間隔（高さ700pxで35px）より小さくして、隣の丸と重ならないようにする
   K: 2.2,                 // 半径増加係数: r = min(R_MAX, R_MIN + K * sqrt(n))
   SHOW_NUMBER_R_MIN: 11,  // 人数の数字を表示する最小半径 (px)
 };
@@ -85,7 +85,7 @@ export const Telomere: React.FC<TelomereProps> = ({
         const topPosition = `calc(${centerT * 100}%)`;
         const colorStyle = getRatioColorStyle(centerT);
         if (count === 1) {
-          const tooltip = `この付近 1人 (${formatRatioLabel(centerT, true)}) - クリックで位置同期`;
+          const tooltip = `この付近 1人 (${formatRatioLabel(centerT, true)}) - クリックで自分の仕切りをここに合わせる`;
           return (
             <div
               key={`band-${bandIndex}`}
@@ -107,8 +107,8 @@ export const Telomere: React.FC<TelomereProps> = ({
         const displayCount = count > 99 ? '99+' : String(count);
         const isMyBand = bandIndex === myBand;
         const tooltip = isMyBand
-          ? `この付近 ${count}人 (あなたを含む) (${formatRatioLabel(centerT, true)}) - クリックで位置同期`
-          : `この付近 ${count}人 (${formatRatioLabel(centerT, true)}) - クリックで位置同期`;
+          ? `この付近 ${count}人 (あなたを含む) (${formatRatioLabel(centerT, true)}) - クリックで自分の仕切りをここに合わせる`
+          : `この付近 ${count}人 (${formatRatioLabel(centerT, true)}) - クリックで自分の仕切りをここに合わせる`;
 
         return (
           <div

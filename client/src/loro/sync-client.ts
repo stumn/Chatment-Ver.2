@@ -17,7 +17,6 @@ interface SyncClientOptions {
   onConnectionChange: (state: ConnectionState) => void;
   onUserCountChange?: (count: number) => void;
   onRatioChange?: (ratios: { id: string; ratio: number; docId: string; userName?: string }[]) => void;
-  onRatioBandsChange?: (bands: number[]) => void;
   /** ルームの状態（開いている / 終了 / 非公開）が分かったとき・変わったとき */
   onRoomStatusChange?: (status: RoomStatus) => void;
   /** ルームに入れなかったとき（存在しない・非公開） */
@@ -167,9 +166,6 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   });
   socket.on('ratioChange', (ratios: any[]) => {
     onRatioChange?.(ratios);
-  });
-  socket.on('ratioBands', (bands: number[]) => {
-    options.onRatioBandsChange?.(bands);
   });
 
   // Cleanup function

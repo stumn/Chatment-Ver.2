@@ -171,8 +171,8 @@ async function main() {
   // スナップショットの見本（2日目：手動1件、自動1件）
   const day2 = jstDayStart(1) + 10 * 60 * MIN;
   await SummarySnapshot.insertMany([
-    { docId: DEMO_DOC_ID, roomId, createdAt: new Date(day2 + 20 * MIN), source: 'manual', note: 'グループ作業の開始', bands: [4, 3, 2, 3, 2, 1, 2, 3, 4, 2, 1, 1, 1, 0, 1, 2], groups: [7, 6, 9, 5, 5], total: 32 },
-    { docId: DEMO_DOC_ID, roomId, createdAt: new Date(day2 + 55 * MIN), source: 'auto', reason: '分布が大きく変わりました（変化量 34%）', change: 0.34, bands: [1, 1, 1, 2, 2, 2, 3, 3, 4, 3, 2, 2, 2, 1, 2, 1], groups: [2, 4, 12, 8, 6], total: 32 },
+    { docId: DEMO_DOC_ID, roomId, createdAt: new Date(day2 + 20 * MIN), source: 'manual', note: 'グループ作業の開始', bands: [4, 3, 2, 1, 1, 1, 1, 2, 2, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 3], groups: [7, 6, 9, 5, 5], total: 32 },
+    { docId: DEMO_DOC_ID, roomId, createdAt: new Date(day2 + 55 * MIN), source: 'auto', reason: '分布が大きく変わりました（変化量 34%）', change: 0.34, bands: [1, 1, 1, 1, 0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 3, 3], groups: [2, 4, 12, 8, 6], total: 32 },
   ]);
   console.log(`デモ用ルームを作りました：「${room.title}」（docId: ${DEMO_DOC_ID}）`);
   console.log(`  参加者 ${PEOPLE.length}人、操作ログ ${actions.length}件、システムログ ${systems.length}件`);

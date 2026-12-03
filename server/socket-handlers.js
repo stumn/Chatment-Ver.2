@@ -51,7 +51,7 @@ async function recordRoomMember(socket) {
 }
 
 // ─── 仕切り位置の集計・配信設定 ───
-const NUM_BANDS = 16;
+const NUM_BANDS = 20; // 帯の数（1つの帯が5%）。丸（Telomere）・サマリーと同じ
 const EMIT_INTERVAL_MS = 500;
 const DISCONNECT_GRACE_PERIOD_MS = 10000;
 // 比率の記録（ratio-state）は、この時間だけ動かなかったら保存する
@@ -59,9 +59,10 @@ const RATIO_STATE_IDLE_MS = 1000;
 
 // socketId -> { ratio: number, docId: string, disconnectTimer?: NodeJS.Timeout }
 const ratioMemory = new Map();
-// docId -> { timer: NodeJS.Timeout | null, lastEmitted: string | null }
+// docId -> { timer: NodeJS.Timeout | null }
 const roomThrottleMap = new Map();
 
+/** 20の帯ごとの人数。スナップショット（getLiveDistribution）で使う。ブラウザへは配らない */
 function getBandCounts(docId) {
   const bands = new Array(NUM_BANDS).fill(0);
   for (const item of ratioMemory.values()) {
@@ -76,7 +77,7 @@ function getBandCounts(docId) {
 
 /**
  * 今の分布（スナップショット用）。丸の共有と同じ人たち（PC表示の人）を数える。
- * bands: 16の帯ごとの人数、groups: 5グループごとの人数
+ * bands: 20の帯ごとの人数、groups: 5グループごとの人数
  */
 function getLiveDistribution(docId) {
   const groups = [0, 0, 0, 0, 0];
@@ -113,29 +114,27 @@ function ratioRoomOf(docId) {
   return `${docId}::ratio`;
 }
 
-function scheduleEmitRatioBands(io, docId) {
+/**
+ * ルーム全員の仕切りの位置を配る（0.5秒に1回まで）。
+ * 帯ごとの人数への集計はブラウザ側（Telomere）でするので、ここでは位置の一覧だけを送る。
+ */
+function scheduleEmitRatios(io, docId) {
   if (!docId) return;
   let throttle = roomThrottleMap.get(docId);
   if (!throttle) {
-    throttle = { timer: null, lastEmitted: null };
+    throttle = { timer: null };
     roomThrottleMap.set(docId, throttle);
   }
 
-  const broadcastIfChanged = () => {
-    const currentBands = getBandCounts(docId);
-    const serialized = JSON.stringify(currentBands);
-    if (throttle.lastEmitted !== serialized) {
-      throttle.lastEmitted = serialized;
-      io.in(ratioRoomOf(docId)).emit('ratioBands', currentBands);
-    }
+  const broadcast = () => {
     io.in(ratioRoomOf(docId)).emit('ratioChange', getRatios(docId));
   };
 
   if (!throttle.timer) {
-    broadcastIfChanged();
+    broadcast();
     throttle.timer = setTimeout(() => {
       throttle.timer = null;
-      broadcastIfChanged();
+      broadcast();
     }, EMIT_INTERVAL_MS);
   }
 }
@@ -269,7 +268,7 @@ function registerSocketHandlers(io, helpers) {
         disconnectTimer: null
       });
     }
-    scheduleEmitRatioBands(io, socket.docId);
+    scheduleEmitRatios(io, socket.docId);
 
     // スマホは仕切りを使わないので、タブ切り替え（mobile-panel）のほうで記録する
     if (socket.device !== 'mobile') {
@@ -381,9 +380,8 @@ function registerSocketHandlers(io, helpers) {
       const count = io.sockets.adapter.rooms.get(docId)?.size || 0;
       io.in(docId).emit('user-count', count);
 
-      // 初期参加時に帯集計配列を送信（スマホ表示の人には送らない）
+      // 入室時に、今の仕切りの位置の一覧を送る（スマホ表示の人には送らない）
       if (socket.device !== 'mobile') {
-        socket.emit('ratioBands', getBandCounts(docId));
         socket.emit('ratioChange', getRatios(docId));
       }
     });
@@ -457,12 +455,11 @@ function registerSocketHandlers(io, helpers) {
         socket.ratioBeforeJoin = null;
         if (socket.docId) socket.leave(ratioRoomOf(socket.docId));
         if (ratioMemory.delete(socket.id) && socket.docId) {
-          scheduleEmitRatioBands(io, socket.docId);
+          scheduleEmitRatios(io, socket.docId);
         }
       } else if (prev === 'mobile' && socket.docId) {
         // スマホ表示からPC表示に戻った：配信グループに入り、今の丸の位置を受け取る
         socket.join(ratioRoomOf(socket.docId));
-        socket.emit('ratioBands', getBandCounts(socket.docId));
         socket.emit('ratioChange', getRatios(socket.docId));
       }
     });
@@ -519,7 +516,7 @@ function registerSocketHandlers(io, helpers) {
         entry.disconnectTimer = setTimeout(() => {
           ratioMemory.delete(socket.id);
           if (entry.docId) {
-            scheduleEmitRatioBands(io, entry.docId);
+            scheduleEmitRatios(io, entry.docId);
           }
         }, DISCONNECT_GRACE_PERIOD_MS);
       }

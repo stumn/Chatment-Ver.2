@@ -1,89 +1,39 @@
-// ─── 比率連動カラーおよびラベルユーティリティ ───
-// 配色方針: やわらかい橙(#e8793a) ← 中灰(#6b7280: 対比2.5以上) → 青(#3b82f6)
-// t=0 (ドキュメント全開): やわらかい橙 #e8793a
-// t=0.5 (中間): 中灰 #6b7280 (背景に負けず「どちらでもない」に見える)
-// t=1 (チャット全開): 青 #3b82f6
+// ─── 仕切りの位置の色（5段階）とラベル ───
+// t はドキュメント側の割合（上がドキュメント、下がチャット。t=0 なら仕切りが一番上＝チャット全開）
+// 色そのものは client/styles/index.css の --ratio-* に1か所でまとめて定義している。
+// 段階の境目は、サマリーの5グループ（server/summary.js の groupIndexOfRatio）と同じにしている。
 
-export const COLOR_TABLE_FALLBACK: [number, string][] = [
-  [0.0, '#e8793a'], // やわらかい橙
-  [0.1, '#cf7848'],
-  [0.2, '#b67656'],
-  [0.3, '#9d7564'],
-  [0.4, '#847372'],
-  [0.5, '#6b7280'], // 中灰 (中間)
-  [0.6, '#6175a4'],
-  [0.7, '#5879b8'],
-  [0.8, '#4e7ccc'],
-  [0.9, '#457fe1'],
-  [1.0, '#3b82f6'], // 青
-];
+/** 5段階の色（0: チャットだけ 〜 4: ドキュメントだけ） */
+export const RATIO_STEP_COLORS = [
+  'var(--ratio-chat-only)',
+  'var(--ratio-chat-more)',
+  'var(--ratio-half)',
+  'var(--ratio-doc-more)',
+  'var(--ratio-doc-only)',
+] as const;
 
 /**
- * 16進数カラーコードをRGBオブジェクトに変換
+ * 比率 t（ドキュメント側）→ 0〜4 の段階。
+ * server/summary.js の groupIndexOfRatio と同じ境目（変えるときは両方そろえる）。
+ * - 0 チャットだけ    ：チャット90%以上
+ * - 1 チャット多め    ：チャット65〜90%
+ * - 2 半々            ：チャット35〜65%
+ * - 3 ドキュメント多め：ドキュメント65〜90%
+ * - 4 ドキュメントだけ：ドキュメント90%以上
  */
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace('#', '');
-  const num = parseInt(clean, 16);
-  return {
-    r: (num >> 16) & 255,
-    g: (num >> 8) & 255,
-    b: num & 255,
-  };
+export function ratioStepIndex(t: number): number {
+  // 小数の誤差で境目がずれないよう、0.1%単位に丸めてから比べる
+  const chat = Math.round((1 - Math.max(0, Math.min(1, t))) * 1000) / 1000;
+  if (chat >= 0.9) return 0;
+  if (chat >= 0.65) return 1;
+  if (chat > 0.35) return 2;
+  if (chat > 0.1) return 3;
+  return 4;
 }
 
-/**
- * RGBから16進数カラーコードに変換
- */
-function rgbToHex(r: number, g: number, b: number): string {
-  const toHex = (n: number) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-}
-
-/**
- * テーブル補間によるフォールバックHEXカラーの取得
- */
-export function getFallbackColorAtRatio(t: number): string {
-  const clamped = Math.max(0, Math.min(1, t));
-  for (let i = 0; i < COLOR_TABLE_FALLBACK.length - 1; i++) {
-    const [t1, c1] = COLOR_TABLE_FALLBACK[i];
-    const [t2, c2] = COLOR_TABLE_FALLBACK[i + 1];
-    if (clamped >= t1 && clamped <= t2) {
-      const factor = (clamped - t1) / (t2 - t1);
-      const rgb1 = hexToRgb(c1);
-      const rgb2 = hexToRgb(c2);
-      const r = rgb1.r + (rgb2.r - rgb1.r) * factor;
-      const g = rgb1.g + (rgb2.g - rgb1.g) * factor;
-      const b = rgb1.b + (rgb2.b - rgb1.b) * factor;
-      return rgbToHex(r, g, b);
-    }
-  }
-  return COLOR_TABLE_FALLBACK[COLOR_TABLE_FALLBACK.length - 1][1];
-}
-
-/**
- * 比率 t に応じた CSS color-mix 式、およびフォールバック HEX を含むスタイルオブジェクトを生成
- * t <= 0.5: やわらかい橙(#e8793a) 〜 中灰(#6b7280)
- * t > 0.5 : 中灰(#6b7280) 〜 青(#3b82f6)
- */
+/** 比率 t の段階の色を、丸の背景に使うスタイルとして返す */
 export function getRatioColorStyle(t: number): React.CSSProperties {
-  const clamped = Math.max(0, Math.min(1, t));
-  const fallback = getFallbackColorAtRatio(clamped);
-
-  let cssColorMix: string;
-  if (clamped <= 0.5) {
-    const orangePct = Math.round((1 - clamped * 2) * 100);
-    cssColorMix = `color-mix(in oklch, #e8793a ${orangePct}%, #6b7280)`;
-  } else {
-    const grayPct = Math.round((1 - (clamped - 0.5) * 2) * 100);
-    cssColorMix = `color-mix(in oklch, #6b7280 ${grayPct}%, #3b82f6)`;
-  }
-
-  return {
-    background: fallback,
-    backgroundImage: cssColorMix,
-    // @ts-ignore custom property
-    '--split-t': `${clamped}`,
-  };
+  return { background: RATIO_STEP_COLORS[ratioStepIndex(t)] };
 }
 
 /**
