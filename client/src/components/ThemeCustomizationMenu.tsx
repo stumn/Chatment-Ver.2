@@ -164,7 +164,7 @@ export const ThemeCustomizationMenu: React.FC = () => {
             {/* 絵文字マークの見た目 */}
             <div className="theme-custom-option">
               <div className="theme-custom-option__info">
-                <div className="theme-custom-option__title">絵文字バッジ</div>
+                <div className="theme-custom-option__title">絵文字リアクション数</div>
               </div>
               <div className="theme-custom-segmented">
                 <button
@@ -172,27 +172,25 @@ export const ThemeCustomizationMenu: React.FC = () => {
                   className={`theme-custom-segmented__btn ${themeSettings.reactionIcon === 'smile' ? 'is-active' : ''}`}
                   onClick={() => updateSetting('reactionIcon', 'smile')}
                 >
-                  <span className="theme-preview-box theme-preview-box--smile" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="11" height="11">
-                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="2" />
-                      <circle cx="9" cy="10" r="1.2" fill="currentColor" stroke="none" />
-                      <circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none" />
-                      <path d="M8.5 14c1.8 2.2 5.2 2.2 7 0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  {/* 実際のバッジ（☺ の下に数）を縮めた見本 */}
+                  <span className="theme-preview-badge theme-preview-badge--plain" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="14" height="14">
+                      <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="2.4" />
+                      <circle cx="9" cy="10" r="1.4" fill="currentColor" stroke="none" />
+                      <circle cx="15" cy="10" r="1.4" fill="currentColor" stroke="none" />
+                      <path d="M8.5 14c1.8 2.2 5.2 2.2 7 0" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
                     </svg>
+                    <span className="theme-preview-badge__count">1</span>
                   </span>
-                  アイコン
+                  表示
                 </button>
                 <button
                   type="button"
                   className={`theme-custom-segmented__btn ${themeSettings.reactionIcon === 'none' ? 'is-active' : ''}`}
                   onClick={() => updateSetting('reactionIcon', 'none')}
                 >
-                  <span className="theme-preview-box theme-preview-box--none" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="2">
-                      <circle cx="12" cy="12" r="8" stroke="currentColor" />
-                      <line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" />
-                    </svg>
-                  </span>
+                  {/* 同じ形の点線の枠だけ＝バッジが出ない */}
+                  <span className="theme-preview-badge theme-preview-badge--empty" aria-hidden="true" />
                   非表示
                 </button>
               </div>

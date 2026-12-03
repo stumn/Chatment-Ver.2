@@ -256,24 +256,58 @@
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
-/* 絵文字マーク: ニコちゃん */
-.theme-preview-box--smile {
-  background: transparent;
+/* 絵文字リアクション数: ミニバッジ（☺ の下に数を縦に並べる） */
+.theme-preview-badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: 13px;
+  height: 18px;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
+  background: #fff;
   color: #8c8c8c;
+  box-sizing: border-box;
+  flex-shrink: 0;
 }
 
-.theme-preview-box--smile svg {
+.theme-preview-badge svg {
   display: block;
 }
 
-/* 絵文字マーク: 非表示 (打ち消し線) */
-.theme-preview-box--none {
+.theme-preview-badge__count {
+  font-size: 8px;
+  line-height: 1;
+  font-weight: 600;
+}
+
+/* 表示: 枠なしで ☺ と数だけ */
+.theme-preview-badge.theme-preview-badge--plain,
+[data-theme="dark"] .theme-preview-badge.theme-preview-badge--plain {
+  width: auto;
+  height: auto;
+  border: none;
   background: transparent;
-  color: #94a3b8;
 }
 
-.theme-preview-box--none svg {
-  display: block;
+/* 非表示: 同じ形の点線枠だけ */
+.theme-preview-badge--empty {
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background: transparent;
+}
+
+[data-theme="dark"] .theme-preview-badge {
+  background: #27272a;
+  border-color: #52525b;
+  color: #a1a1aa;
+}
+
+[data-theme="dark"] .theme-preview-badge--empty {
+  background: transparent;
+  border-color: #52525b;
 }
 
 /* ─── ダークモード対応 ─── */
