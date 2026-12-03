@@ -560,7 +560,8 @@
   line-height: 1;
   color: var(--text-primary);
   letter-spacing: -0.03em;
-  font-family: 'Rubik', 'Quicksand', sans-serif;
+  /* Rubik は index.html で Google Fonts から読み込む（「Chatment」の文字だけ） */
+  font-family: 'Rubik', sans-serif;
 }
 
 .outline-sidebar__brand-room {

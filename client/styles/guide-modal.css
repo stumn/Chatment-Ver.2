@@ -826,10 +826,13 @@
   gap: 5px;
 }
 
+/* 本物のロゴ（.outline-sidebar__brand-name）と同じ書体にする */
 .gd-phone__title {
   flex: 1;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
+  font-family: 'Rubik', sans-serif;
+  letter-spacing: -0.03em;
 }
 
 .gd-phone__btn {
