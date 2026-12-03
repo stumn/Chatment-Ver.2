@@ -192,7 +192,7 @@ export function useEditorKeystrokes({
         ?.querySelector('.doc-block__content') as HTMLElement | null;
       // 通知は、これから書き込む新しい行のすぐ上に出す
       showEditNotice(
-        'ほかの人がこの行に書き込み中のため、すぐ下に新しい行を作りました。こちらに書き込めます。',
+        '上の行はほかの人が書き込み中です。代わりに、この新しい行に書き込めます。',
         nextContent,
       );
       if (!nextContent) return;
@@ -237,7 +237,7 @@ export function useEditorKeystrokes({
           } else {
             // ケース2：すでに文章がある行をほかの人が編集中。本人にだけ知らせ、そのまま編集できる
             showEditNotice(
-              'ほかの人がこの行を編集中です。そのまま書き換えられますが、内容が混ざることがあります。',
+              'ほかの人がこの行を編集中です。そのまま書き換えられますが、ほかの人の変更と混ざることがあります。',
               contentRef.current,
             );
           }
