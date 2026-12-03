@@ -157,6 +157,41 @@ const IllustJump: React.FC = () => (
 
 /* スマホ用 */
 
+/** チャット画面とドキュメント画面を切り替えて、同じ投稿を見る */
+const IllustMobileUnified: React.FC = () => (
+  <div className="gd-flip">
+    <div className="gd-mini">
+      <div className="gd-mini__tab"><span className="gd-mini__icon">💬</span>チャット</div>
+      <div className="gd-mini__chat">
+        <div className="gd-mini__post">
+          <span className="gd-mini__node" />
+          <div className="gd-mini__meta">10:30 先生</div>
+          <div className="gd-mini__text gd-mini__text--heading"># 今日の流れ</div>
+          <div className="gd-mini__chips"><span>👍</span><span>👎</span><span>＋</span></div>
+        </div>
+        <div className="gd-mini__post is-hl">
+          <span className="gd-mini__node" />
+          <div className="gd-mini__meta">10:31 先生</div>
+          <div className="gd-mini__text gd-mini__text--hot">授業でも使えそう！</div>
+          <div className="gd-mini__chips"><span>👍 3</span><span>👎</span><span>＋</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div className="gd-flip__arrow" aria-hidden="true">⇄</div>
+
+    <div className="gd-mini">
+      <div className="gd-mini__tab"><span className="gd-mini__icon">📄</span>ドキュメント</div>
+      <div className="gd-mini__doc">
+        <div className="gd-mini__h"># 今日の流れ</div>
+        <div className="gd-mini__row"><span className="gd-mini__ring" />発表の比較</div>
+        <div className="gd-mini__row gd-mini__row--hl"><span className="gd-mini__ring" />授業でも使えそう！</div>
+        <div className="gd-mini__row gd-mini__row--indent"><span className="gd-mini__chev">›</span>評価は？</div>
+      </div>
+    </div>
+  </div>
+);
+
 /** 画面上のボタンで切り替え */
 const IllustMobileSwitch: React.FC = () => (
   <div className="gd-phone">
@@ -236,7 +271,8 @@ const PC_STEPS: GuideStep[] = [
 ];
 
 const MOBILE_STEPS: GuideStep[] = [
-  STEP_UNIFIED,
+  // 文は PC と同じ。図だけ「画面を切り替えて見る」スマホ用にする
+  { ...STEP_UNIFIED, Illust: IllustMobileUnified },
   {
     title: '上のボタンで切り替え',
     body: '画面の上の 📄 でドキュメント、💬 でチャットを表示します。',

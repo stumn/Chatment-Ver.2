@@ -470,6 +470,169 @@
   background: var(--guide-accent);
 }
 
+/* スマホ用1枚目：チャット画面とドキュメント画面を切り替えて見る */
+.gd-flip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.gd-flip__arrow {
+  flex-shrink: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--guide-accent);
+}
+
+.gd-mini {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.gd-mini__tab {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gd-mini__icon { font-size: 11px; }
+
+/* チャット画面（左に縦線と丸が並ぶ） */
+.gd-mini__chat {
+  position: relative;
+  padding: 6px 6px 6px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-primary);
+}
+
+.gd-mini__chat::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-medium);
+}
+
+.gd-mini__post {
+  position: relative;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+
+.gd-mini__post.is-hl {
+  background: var(--bg-tertiary);
+}
+
+.gd-mini__node {
+  position: absolute;
+  left: -14px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-primary);
+  background: var(--bg-primary);
+}
+
+.gd-mini__meta {
+  font-size: 8px;
+  color: var(--text-muted);
+}
+
+.gd-mini__text {
+  font-size: 10px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gd-mini__text--heading { font-weight: 700; }
+
+/* 反応が多い投稿は、チャットでも文字が緑になる */
+.gd-mini__text--hot {
+  color: var(--reaction-pos);
+  font-weight: 700;
+}
+
+.gd-mini__chips {
+  display: flex;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.gd-mini__chips span {
+  font-size: 8px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+/* ドキュメント画面 */
+.gd-mini__doc {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gd-mini__h {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gd-mini__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-primary);
+  padding: 2px 4px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.gd-mini__row--hl {
+  background: var(--guide-hl-bg);
+  font-weight: 700;
+}
+
+.gd-mini__row--indent { padding-left: 14px; }
+
+.gd-mini__ring {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-primary);
+}
+
+.gd-mini__chev {
+  color: var(--accent-primary);
+  font-weight: 700;
+}
+
 /* スマホ用：画面上の切り替えボタン */
 .gd-phone {
   width: 240px;
