@@ -1,6 +1,6 @@
 import React, { useRef, useCallback } from 'react';
 import { getRatioColorStyle, formatRatioLabel } from '../utils/splitColor';
-import { emitUserAction } from '../loro/sync-client';
+import { emitUserAction } from '../loro/user-action';
 
 export interface TelomereProps {
   ratios?: { id: string; ratio: number }[];

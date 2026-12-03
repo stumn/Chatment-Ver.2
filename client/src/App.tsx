@@ -1,9 +1,11 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import type { EmphasisLevel, AuthorInfo } from './types';
+import type { EmphasisLevel } from './types';
 import { useLoroDoc } from './hooks/useLoroDoc';
-import { emitRatioChange, emitUserAction, emitClientDevice, emitMobilePanel } from './loro/sync-client';
+import { emitUserAction } from './loro/user-action';
 import { useOverflow } from './hooks/useOverflow';
-import { useSplitView } from './hooks/useSplitView';
+import { useSyncedSplitView } from './hooks/useSyncedSplitView';
+import { useAuthSession } from './hooks/useAuthSession';
+import { usePersistentFlag } from './hooks/usePersistentFlag';
 import { useDragDrop } from './hooks/useDragDrop';
 import { UserSetup } from './components/UserSetup';
 import { SplitView } from './components/SplitView';
@@ -22,10 +24,11 @@ import { SummaryPage } from './components/SummaryPage';
 import { CautiousConfirmProvider } from './components/CautiousConfirmModal';
 import { POST_MENU_CONFIG } from './config/postMenuConfig';
 import { RoomProvider } from './contexts/RoomContext';
-import { makeUserId } from './utils/authorMatch';
 import { LogoutDialog } from './components/LogoutDialog';
-import { clearLoginInfo } from './loro/local-storage';
 import type { RoomStatus } from './loro/sync-client';
+import type { UndoRedoTargetInfo } from './loro/undo-manager';
+import { LOCAL_KEYS, localStore } from './utils/storage';
+import { blockDomId, flashElement } from './utils/blockDom';
 
 export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false, roomStatus: initialRoomStatus = 'open' }) => {
   // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
@@ -36,86 +39,24 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     if (isAdmin) params.set('admin', 'true');
     window.open(`/?${params}#${docId}`, '_blank', 'noopener');
   }, [docId, isAdmin]);
-  const [realName, setRealName] = useState<string | null>(() => {
-    try {
-      return sessionStorage.getItem('chatment-real-name') || null;
-    } catch {
-      return null;
-    }
-  });
-  const [currentAuthorInfo, setCurrentAuthorInfo] = useState<AuthorInfo | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('chatment-author-info');
-      const info = saved ? JSON.parse(saved) as AuthorInfo : null;
-      return info?.realName ? { ...info, userId: makeUserId(info.realName) } : info;
-    } catch {
-      return null;
-    }
-  });
-  const [handleNameOptions, setHandleNameOptions] = useState<AuthorInfo[]>(() => {
-    try {
-      const saved = sessionStorage.getItem('chatment-handle-options');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [userId, setUserId] = useState(() => {
-    try {
-      const savedAuthor = sessionStorage.getItem('chatment-author-info');
-      const author = savedAuthor ? JSON.parse(savedAuthor) as AuthorInfo : null;
-      if (author?.realName) {
-        const stableId = makeUserId(author.realName);
-        sessionStorage.setItem('chatment-user-id', stableId);
-        return stableId;
-      }
-      const stored = sessionStorage.getItem('chatment-user-id');
-      if (stored) return stored;
-      const newId = `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      sessionStorage.setItem('chatment-user-id', newId);
-      return newId;
-    } catch {
-      return `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    }
-  });
+  const {
+    realName,
+    currentAuthorInfo,
+    handleNameOptions,
+    userId,
+    changeAuthorInfo: handleAuthorInfoChange,
+    completeLogin,
+    logout,
+  } = useAuthSession();
   const [defaultEmphasis, setDefaultEmphasis] = useState<EmphasisLevel | 'h1'>(0);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'chat' | 'doc'>('chat');
   const [isMobileLayout, setIsMobileLayout] = useState(() => mobileMode || window.matchMedia('(max-width: 480px)').matches);
 
-  /** ログイン情報からハンドルネーム候補2件を生成 */
-  const generateHandleNameOptions = useCallback((name: string, attribute: string, age: string, uid: string): AuthorInfo[] => {
-    const ageLabel: Record<string, string> = {
-      '10s': '10代', '20s': '20代', '30s': '30代', '40s': '40代', '50s': '50代', 'over60s': '60代以上'
-    };
-    const label = ageLabel[age] || age;
-    const displayName2 = `${label}${attribute}`;
-    return [
-      { displayName: name, realName: name, userId: uid },
-      { displayName: displayName2, realName: name, userId: uid },
-    ];
-  }, []);
-
-  const handleAuthorInfoChange = useCallback((info: AuthorInfo) => {
-    setCurrentAuthorInfo(info);
-    try {
-      sessionStorage.setItem('chatment-author-info', JSON.stringify(info));
-    } catch { }
-  }, []);
-
   const [isGuideOpen, setIsGuideOpen] = useState(false);
 
-  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem('chatment-header-collapsed') === 'true';
-  });
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
-    return localStorage.getItem('chatment-sidebar-collapsed') === 'true';
-  });
-
-  const [isCautiousMode, setIsCautiousMode] = useState<boolean>(() => {
-    const saved = localStorage.getItem('chatment-cautious-mode');
-    return saved !== 'false';
-  });
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = usePersistentFlag(LOCAL_KEYS.sidebarCollapsed, false);
+  const [isCautiousMode, setIsCautiousMode] = usePersistentFlag(LOCAL_KEYS.cautiousMode, true);
   const [cautiousTooltip, setCautiousTooltip] = useState<string | null>(null);
 
   const toggleCautiousMode = useCallback(() => {
@@ -127,7 +68,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
       actionDetails: next ? '慎重モードをONにしました' : '慎重モードをOFFにしました',
     });
     setIsCautiousMode(next);
-    localStorage.setItem('chatment-cautious-mode', String(next));
     // 改行位置はここで決める（CSS の white-space: pre-line で \n を改行として表示）
     setCautiousTooltip(
       next
@@ -137,12 +77,12 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   }, [isCautiousMode]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    return (localStorage.getItem('chatment-theme') as 'light' | 'dark') || 'light';
+    return localStore.get(LOCAL_KEYS.theme) === 'dark' ? 'dark' : 'light';
   });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('chatment-theme', theme);
+    localStore.set(LOCAL_KEYS.theme, theme);
   }, [theme]);
 
   useEffect(() => {
@@ -173,37 +113,11 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
   }, [theme]);
 
-  const [useCtrlEnter, setUseCtrlEnter] = useState<boolean>(() => {
-    const saved = localStorage.getItem('chat_use_ctrl_enter');
-    return saved ? saved === 'true' : false;
-  });
+  // チャット入力欄のチェックボックスで切り替える（Ctrl+Enter で送信）
+  const [useCtrlEnter, handleToggleCtrlEnter] = usePersistentFlag(LOCAL_KEYS.useCtrlEnter, false);
 
-  // チャット入力欄のチェックボックスから呼ばれる
-  const handleToggleCtrlEnter = useCallback((nextVal: boolean) => {
-    setUseCtrlEnter(nextVal);
-    localStorage.setItem('chat_use_ctrl_enter', String(nextVal));
-  }, []);
-
-  const toggleHeader = useCallback(() => {
-    setIsHeaderCollapsed(prev => {
-      const next = !prev;
-      localStorage.setItem('chatment-header-collapsed', String(next));
-      return next;
-    });
-  }, []);
-
-  const toggleSidebar = useCallback(() => {
-    setIsSidebarCollapsed(prev => {
-      const next = !prev;
-      localStorage.setItem('chatment-sidebar-collapsed', String(next));
-      return next;
-    });
-  }, []);
-
-  const openSidebar = useCallback(() => {
-    setIsSidebarCollapsed(false);
-    localStorage.setItem('chatment-sidebar-collapsed', 'false');
-  }, []);
+  const toggleSidebar = useCallback(() => setIsSidebarCollapsed(prev => !prev), [setIsSidebarCollapsed]);
+  const openSidebar = useCallback(() => setIsSidebarCollapsed(false), [setIsSidebarCollapsed]);
   const chatPanelRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -231,138 +145,27 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   /** ログアウト：このタブのログイン状態を消してログイン画面に戻る */
   const handleLogout = useCallback((forgetOnDevice: boolean) => {
     emitUserAction({ type: 'logout', actionDetails: forgetOnDevice ? 'ログアウト（端末の記憶も消去）' : 'ログアウト' });
-    clearLoginInfo(forgetOnDevice);
+    logout(forgetOnDevice);
     setIsLogoutOpen(false);
-    setRealName(null);
-    setCurrentAuthorInfo(null);
-    setHandleNameOptions([]);
-    setUserId(`user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-  }, []);
-  const { ratio, setRatio, containerRef, handleMouseDown, handleDoubleClick, isDragging } = useSplitView({
-    onDragStart: (startRatio) => {
-      emitUserAction({
-        type: 'split-drag-start',
-        actionDetails: '仕切り位置ドラッグ開始',
-        before: Number(startRatio.toFixed(3)),
-      });
-    },
-    onDragEnd: (startRatio, endRatio, durationMs) => {
-      emitRatioChange(endRatio);
-      lastSentRatio.current = endRatio;
-      emitUserAction({
-        type: 'split-drag-end',
-        actionDetails: `仕切り位置ドラッグ終了 (${durationMs}ms)`,
-        before: Number(startRatio.toFixed(3)),
-        after: Number(endRatio.toFixed(3)),
-      });
-    }
-  });
+  }, [logout]);
+  const {
+    ratio,
+    isDragging,
+    containerRef,
+    handleMouseDown,
+    handleRatioDoubleClick,
+    setRatioWithCause,
+  } = useSyncedSplitView({ connectionState, isMobileLayout, mobilePanel });
   const { docNodes, chatNodes } = useOverflow(nodes, chatPanelRef, 36);
   const mobileChatNodes = nodes
     .filter(node => node.node.content.trim().length > 0)
     .sort((a, b) => a.node.timestamp - b.node.timestamp);
-  const lastLoggedRatio = useRef<number>(ratio);
-  const prevIsDragging = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (!prevIsDragging.current && isDragging) {
-      // ドラッグ開始時の比率を同期 (ジャンプ機能などで自動変更された場合に備える)
-      lastLoggedRatio.current = ratio;
-    }
-    if (prevIsDragging.current && !isDragging) {
-      if (ratio !== lastLoggedRatio.current) {
-        emitUserAction({
-          type: 'ratio-change',
-          before: { ratio: lastLoggedRatio.current },
-          after: { ratio: ratio },
-          actionDetails: `スプリット比率を ${Math.round(ratio * 100)}% に変更しました`,
-        });
-        lastLoggedRatio.current = ratio;
-      }
-    }
-    prevIsDragging.current = isDragging;
-  }, [isDragging, ratio]);
-
-  const handleRatioDoubleClick = useCallback(() => {
-    const beforeRatio = ratio;
-    handleDoubleClick();
-    emitUserAction({
-      type: 'ratio-change',
-      before: { ratio: beforeRatio },
-      after: { ratio: 0.5 },
-      actionDetails: `スプリット比率を 50% に変更しました`,
-    });
-    lastLoggedRatio.current = 0.5;
-  }, [ratio, handleDoubleClick]);
-
-  const lastSentRatio = useRef<number | null>(null);
-  const throttleTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const debounceTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestRatio = useRef<number>(ratio);
-
-  useEffect(() => {
-    latestRatio.current = ratio;
-  }, [ratio]);
-
-  // 初回接続時（と、スマホ⇔PC表示が切り替わったとき）に、端末の種類と現在の比率を同期
-  // 端末の種類を先に送るのは、サーバーが比率の記録に端末の種類を付けるため
-  // スマホ表示（仕切りを使わない画面）では、仕切りの比率は送らない
-  useEffect(() => {
-    if (connectionState === 'connected') {
-      emitClientDevice(isMobileLayout ? 'mobile' : 'desktop');
-      if (!isMobileLayout) {
-        emitRatioChange(latestRatio.current);
-        lastSentRatio.current = latestRatio.current;
-      }
-    }
-  }, [connectionState, isMobileLayout]);
-
-  // スマホ版：表示中のタブ（チャット／ドキュメント）を送り、記録してもらう
-  useEffect(() => {
-    if (connectionState === 'connected' && isMobileLayout) {
-      emitMobilePanel(mobilePanel);
-    }
-  }, [connectionState, isMobileLayout, mobilePanel]);
-
-  useEffect(() => {
-    // スマホ表示では仕切りを使わないので、比率を送らない
-    if (isMobileLayout) return;
-    if (ratio === lastSentRatio.current) return;
-
-    if (isDragging) {
-      // ドラッグ中は300msごとにスロットル送信
-      if (!throttleTimeout.current) {
-        throttleTimeout.current = setTimeout(() => {
-          throttleTimeout.current = null;
-          emitRatioChange(latestRatio.current);
-          lastSentRatio.current = latestRatio.current;
-        }, 300);
-      }
-    } else {
-      // ドラッグ外（ダブルクリックやクリック等の即時変更）
-      if (throttleTimeout.current) {
-        clearTimeout(throttleTimeout.current);
-        throttleTimeout.current = null;
-      }
-      emitRatioChange(ratio);
-      lastSentRatio.current = ratio;
-    }
-  }, [ratio, isDragging, isMobileLayout]);
-
-  // Clean up timers on unmount
-  useEffect(() => {
-    return () => {
-      if (throttleTimeout.current) clearTimeout(throttleTimeout.current);
-      if (debounceTimeout.current) clearTimeout(debounceTimeout.current);
-    };
-  }, []);
-
   React.useEffect(() => {
     if (currentAuthorInfo && isReady) {
-      const seen = localStorage.getItem('chatment-guide-seen');
+      const seen = localStore.get(LOCAL_KEYS.guideSeen);
       if (!seen) {
         setIsGuideOpen(true);
-        localStorage.setItem('chatment-guide-seen', 'true');
+        localStore.set(LOCAL_KEYS.guideSeen, 'true');
       }
     }
   }, [currentAuthorInfo, isReady]);
@@ -393,38 +196,19 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     }
 
     let delay = 0;
-    // ジャンプで仕切りが自動で動いたときも、比率の変化として記録する
-    const logJumpRatio = (nextRatio: number) => {
-      emitUserAction({
-        type: 'ratio-change',
-        before: { ratio },
-        // cause: サマリーで「自分で動かした」操作と区別するための印
-        after: { ratio: nextRatio, cause: 'jump' },
-        actionDetails: `ジャンプによりスプリット比率を ${Math.round(nextRatio * 100)}% に変更しました`,
-      });
-      lastLoggedRatio.current = nextRatio;
-    };
     if (targetPanel === 'doc' && ratio < 0.2) {
-      setRatio(0.4); // slightly leaning left so doc is visible
-      logJumpRatio(0.4);
+      setRatioWithCause(0.4, 'jump'); // slightly leaning left so doc is visible
       delay = 150;
     } else if (targetPanel === 'chat' && ratio > 0.8) {
-      setRatio(0.5);
-      logJumpRatio(0.5);
+      setRatioWithCause(0.5, 'jump');
       delay = 150;
     }
 
     setTimeout(() => {
-      const targetId = targetPanel === 'doc' ? `doc-block-${index}` : `chat-message-${index}`;
-      const elem = document.getElementById(targetId);
+      const elem = document.getElementById(blockDomId(targetPanel, index));
       if (elem) {
         elem.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-        // Add flash animation via CSS class to prevent destroying inline properties
-        elem.classList.remove('jump-flash-animated');
-        // Force reflow to allow restarting animation if already present
-        void elem.offsetWidth;
-        elem.classList.add('jump-flash-animated');
+        flashElement(elem);
 
         // 4章: ジャンプしたあと、その行の末尾にカーソルを置く【仮】
         if (source === 'chat-menu-edit' && targetPanel === 'doc') {
@@ -446,13 +230,9 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
             }
           }
         }
-
-        setTimeout(() => {
-          elem.classList.remove('jump-flash-animated');
-        }, 1000);
       }
     }, delay);
-  }, [ratio, setRatio, nodes]);
+  }, [ratio, setRatioWithCause, nodes]);
 
   const handleAfterEdit = useCallback(() => {
     triggerSave();
@@ -478,7 +258,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
       elem = document.getElementById(target.domId);
     }
     if (!elem && target.nodeIndex !== undefined) {
-      elem = document.getElementById(target.panel === 'chat' ? `chat-message-${target.nodeIndex}` : `doc-block-${target.nodeIndex}`);
+      elem = document.getElementById(blockDomId(target.panel, target.nodeIndex));
     }
 
     if (elem) {
@@ -503,45 +283,30 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     };
   }, [hoveredHistoryBtn, nextUndoTarget, nextRedoTarget]);
 
+  /** 取り消し・やり直しの対象までスクロールし、光らせる */
+  const revealHistoryTarget = useCallback((target: UndoRedoTargetInfo | null) => {
+    if (!target) return;
+    setTimeout(() => {
+      const targetId = target.domId || (target.nodeIndex !== undefined ? blockDomId(target.panel, target.nodeIndex) : null);
+      const el = targetId ? document.getElementById(targetId) : null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        flashElement(el);
+      }
+    }, 50);
+  }, []);
+
   const handleExecuteUndo = useCallback(() => {
     emitUserAction({ type: 'undo', actionDetails: '取り消し操作' });
     const { success, target } = undo();
-    if (success && target) {
-      setTimeout(() => {
-        const targetId = target.domId || (target.nodeIndex !== undefined ? (target.panel === 'chat' ? `chat-message-${target.nodeIndex}` : `doc-block-${target.nodeIndex}`) : null);
-        if (targetId) {
-          const el = document.getElementById(targetId);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            el.classList.remove('jump-flash-animated');
-            void el.offsetWidth;
-            el.classList.add('jump-flash-animated');
-            setTimeout(() => el.classList.remove('jump-flash-animated'), 1000);
-          }
-        }
-      }, 50);
-    }
-  }, [undo]);
+    if (success) revealHistoryTarget(target);
+  }, [undo, revealHistoryTarget]);
 
   const handleExecuteRedo = useCallback(() => {
     emitUserAction({ type: 'redo', actionDetails: 'やり直し操作' });
     const { success, target } = redo();
-    if (success && target) {
-      setTimeout(() => {
-        const targetId = target.domId || (target.nodeIndex !== undefined ? (target.panel === 'chat' ? `chat-message-${target.nodeIndex}` : `doc-block-${target.nodeIndex}`) : null);
-        if (targetId) {
-          const el = document.getElementById(targetId);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            el.classList.remove('jump-flash-animated');
-            void el.offsetWidth;
-            el.classList.add('jump-flash-animated');
-            setTimeout(() => el.classList.remove('jump-flash-animated'), 1000);
-          }
-        }
-      }, 50);
-    }
-  }, [redo]);
+    if (success) revealHistoryTarget(target);
+  }, [redo, revealHistoryTarget]);
 
   const {
     dragState,
@@ -553,22 +318,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   } = useDragDrop(doc, currentAuthorInfo, handleAfterEdit);
 
   if (!currentAuthorInfo) {
-    return <UserSetup docId={docId} onComplete={(name, attribute, age) => {
-      setRealName(name);
-      const uid = makeUserId(name);
-      setUserId(uid);
-      try {
-        sessionStorage.setItem('chatment-user-id', uid);
-      } catch { }
-      const options = generateHandleNameOptions(name, attribute, age, uid);
-      setHandleNameOptions(options);
-      setCurrentAuthorInfo(options[0]); // デフォルトは本名
-      try {
-        sessionStorage.setItem('chatment-real-name', name);
-        sessionStorage.setItem('chatment-handle-options', JSON.stringify(options));
-        sessionStorage.setItem('chatment-author-info', JSON.stringify(options[0]));
-      } catch { }
-    }} />;
+    return <UserSetup docId={docId} onComplete={completeLogin} />;
   }
 
   if (!isReady) {
@@ -1049,18 +799,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
               />
             }
             ratios={ratios}
-            onSelectRatio={(newRatio) => {
-              console.log("[App] onSelectRatio called with newRatio:", newRatio);
-              // テロメア（仕切りの丸）のクリックで動かしたことを記録する
-              emitUserAction({
-                type: 'telomere-click',
-                before: { ratio },
-                after: { ratio: newRatio },
-                actionDetails: `仕切りの丸をクリックしてスプリット比率を ${Math.round(newRatio * 100)}% に変更しました`,
-              });
-              lastLoggedRatio.current = newRatio;
-              setRatio(newRatio);
-            }}
+            onSelectRatio={(newRatio) => setRatioWithCause(newRatio, 'telomere')}
           />}
           {!isMobileLayout && !isReadOnly && <div className="split-view__footer">
             <ChatInput
@@ -1081,29 +820,42 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   );
 };
 
-export const App: React.FC = () => {
-  const [isAdminPanel, setIsAdminPanel] = useState(() => {
-    const h = window.location.hash;
-    return h === '#admin' || h === '#/admin';
-  });
+interface RoomState {
+  loading: boolean;
+  error: string | null;
+  verifiedDocId: string | null;
+  isAdmin: boolean;
+  title: string;
+  expectedParticipants?: number;
+  summaryPublic?: boolean;
+  status: RoomStatus;
+}
 
-  const [roomState, setRoomState] = useState<{
-    loading: boolean;
-    error: string | null;
-    verifiedDocId: string | null;
-    isAdmin: boolean;
-    title: string;
-    expectedParticipants?: number;
-    summaryPublic?: boolean;
-    status: RoomStatus;
-  }>({
+const DEFAULT_ROOM_TITLE = 'Chatment';
+const DEFAULT_EXPECTED_PARTICIPANTS = 50;
+
+/** ルームに入れないときの状態 */
+const roomErrorState = (error: string): RoomState => ({
+  loading: false,
+  error,
+  verifiedDocId: null,
+  isAdmin: false,
+  title: DEFAULT_ROOM_TITLE,
+  expectedParticipants: DEFAULT_EXPECTED_PARTICIPANTS,
+  status: 'open',
+});
+
+const isAdminHash = (hash: string) => hash === '#admin' || hash === '#/admin';
+/** URL のハッシュからルームの ID を取り出す（#<docId> または #/<docId>） */
+const docIdFromHash = (hash: string) => hash.replace(/^#\/?/, '').split('?')[0];
+
+export const App: React.FC = () => {
+  const [isAdminPanel, setIsAdminPanel] = useState(() => isAdminHash(window.location.hash));
+
+  const [roomState, setRoomState] = useState<RoomState>({
+    ...roomErrorState(''),
     loading: true,
     error: null,
-    verifiedDocId: null,
-    isAdmin: false,
-    title: 'Chatment',
-    expectedParticipants: 50,
-    status: 'open',
   });
 
   const verifyRoom = useCallback(async (targetDocId: string) => {
@@ -1119,9 +871,7 @@ export const App: React.FC = () => {
       }
       const room = await res.json();
 
-      // Check closed/hidden status
-      const searchParams = new URLSearchParams(window.location.search);
-      const isAdminParam = searchParams.get('admin') === 'true';
+      const isAdminParam = new URLSearchParams(window.location.search).get('admin') === 'true';
 
       // 終了（closed）したルームは閲覧のみで入れる。非公開（hidden）は管理者だけ。
       if (room.status === 'hidden' && !isAdminParam) {
@@ -1133,29 +883,18 @@ export const App: React.FC = () => {
         error: null,
         verifiedDocId: targetDocId,
         isAdmin: isAdminParam,
-        title: room.title || 'Chatment',
-        expectedParticipants: room.expectedParticipants || 50,
+        title: room.title || DEFAULT_ROOM_TITLE,
+        expectedParticipants: room.expectedParticipants || DEFAULT_EXPECTED_PARTICIPANTS,
         summaryPublic: !!room.summaryPublic,
         status: room.status === 'closed' || room.status === 'hidden' ? room.status : 'open',
       });
-    } catch (err: any) {
-      setRoomState({
-        loading: false,
-        error: err.message || 'エラーが発生しました。',
-        verifiedDocId: null,
-        isAdmin: false,
-        title: 'Chatment',
-        expectedParticipants: 50,
-        status: 'open',
-      });
+    } catch (err) {
+      setRoomState(roomErrorState((err instanceof Error && err.message) || 'エラーが発生しました。'));
     }
   }, []);
 
   useEffect(() => {
-    const handleHash = () => {
-      const h = window.location.hash;
-      setIsAdminPanel(h === '#admin' || h === '#/admin');
-    };
+    const handleHash = () => setIsAdminPanel(isAdminHash(window.location.hash));
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
@@ -1176,10 +915,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (isAdminPanel || isSummaryView) return;
-    const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+    const hash = docIdFromHash(window.location.hash);
     if (!hash) {
       // ハッシュが空＝ルームIDなし → エラー
-      setRoomState({ loading: false, error: 'ルームURLが指定されていません。管理者からルームのURLを受け取ってください。', verifiedDocId: null, isAdmin: false, title: 'Chatment', status: 'open' });
+      setRoomState(roomErrorState('ルームURLが指定されていません。管理者からルームのURLを受け取ってください。'));
       return;
     }
     verifyRoom(hash);
@@ -1190,7 +929,7 @@ export const App: React.FC = () => {
   }
 
   if (isSummaryView) {
-    const summaryDocId = window.location.hash.replace(/^#\/?/, '').split('?')[0];
+    const summaryDocId = docIdFromHash(window.location.hash);
     const isAdminParam = new URLSearchParams(window.location.search).get('admin') === 'true';
     return <SummaryPage key={summaryDocId} docId={summaryDocId} isAdmin={isAdminParam} />;
   }
@@ -1206,10 +945,10 @@ export const App: React.FC = () => {
 
   if (roomState.error) {
     return (
-      <div className="loading-screen" style={{ gap: '24px', padding: '48px', textAlign: 'center' }}>
-        <div style={{ fontSize: '3rem' }}>⚠️</div>
-        <h2 style={{ color: 'var(--text-primary)' }}>アクセスできません</h2>
-        <p style={{ color: 'var(--text-secondary)', maxWidth: '400px', lineHeight: '1.6' }}>{roomState.error}</p>
+      <div className="loading-screen loading-screen--error">
+        <div className="loading-screen__icon">⚠️</div>
+        <h2 className="loading-screen__title">アクセスできません</h2>
+        <p className="loading-screen__message">{roomState.error}</p>
       </div>
     );
   }

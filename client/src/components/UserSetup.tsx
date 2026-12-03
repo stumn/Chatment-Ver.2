@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { loadUserName, saveUserName } from '../loro/local-storage';
+import { LOCAL_KEYS, localStore, roomNameKey } from '../utils/storage';
 
 interface UserSetupProps {
   docId: string;
@@ -32,11 +33,11 @@ export const UserSetup: React.FC<UserSetupProps> = ({ docId, onComplete }) => {
     if (savedName) {
       setName(savedName);
     }
-    const savedAttr = localStorage.getItem('compact-chatment-user-attribute');
+    const savedAttr = localStore.get(LOCAL_KEYS.userAttribute);
     if (savedAttr) {
       setAttribute(savedAttr);
     }
-    const savedAge = localStorage.getItem('compact-chatment-user-age');
+    const savedAge = localStore.get(LOCAL_KEYS.userAge);
     if (savedAge) {
       setAge(savedAge);
     }
@@ -63,10 +64,10 @@ export const UserSetup: React.FC<UserSetupProps> = ({ docId, onComplete }) => {
 
   const completeLogin = (trimmed: string) => {
     saveUserName(trimmed);
-    localStorage.setItem('compact-chatment-user-attribute', attribute);
-    localStorage.setItem('compact-chatment-user-age', age);
+    localStore.set(LOCAL_KEYS.userAttribute, attribute);
+    localStore.set(LOCAL_KEYS.userAge, age);
     try {
-      localStorage.setItem(`chatment-room-name-${docId}`, trimmed);
+      localStore.set(roomNameKey(docId), trimmed);
     } catch { }
     onComplete(trimmed, attribute, age);
   };
@@ -93,7 +94,7 @@ export const UserSetup: React.FC<UserSetupProps> = ({ docId, onComplete }) => {
           if (Array.isArray(room.userIds) && room.userIds.every((id): id is string => typeof id === 'string')) {
             let confirmedName = false;
             try {
-              confirmedName = localStorage.getItem(`chatment-room-name-${docId}`) === trimmed;
+              confirmedName = localStore.get(roomNameKey(docId)) === trimmed;
             } catch { }
             if (room.userIds.includes(trimmed) && !confirmedName) {
               setShowNameConfirmation(true);

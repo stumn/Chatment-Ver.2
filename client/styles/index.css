@@ -561,6 +561,27 @@ body {
   color: var(--text-secondary);
 }
 
+/* ルームに入れないときの画面 */
+.loading-screen--error {
+  gap: 24px;
+  padding: 48px;
+  text-align: center;
+}
+
+.loading-screen__icon {
+  font-size: 3rem;
+}
+
+.loading-screen__title {
+  color: var(--text-primary);
+}
+
+.loading-screen__message {
+  color: var(--text-secondary);
+  max-width: 400px;
+  line-height: 1.6;
+}
+
 .loading-spinner {
   width: 36px;
   height: 36px;

@@ -2,7 +2,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import type { LoroDoc } from 'loro-crdt';
 import type { AuthorInfo } from '../types';
 import { addChatNode } from '../loro/schema';
-import { emitUserAction } from '../loro/sync-client';
+import { emitUserAction } from '../loro/user-action';
 
 interface ChatInputProps {
   doc: LoroDoc | null;

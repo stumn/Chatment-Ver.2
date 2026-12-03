@@ -2,10 +2,12 @@ import { useState, useRef, useCallback, useEffect, type RefObject, type MutableR
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
 import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, type EditBase } from '../loro/schema';
-import { emitUserAction, requestEditBegin, notifyEditActive } from '../loro/sync-client';
+import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
+import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
 import type { useEditHold } from './useEditHold';
 import { isSameAuthor } from '../utils/authorMatch';
+import { blockDomId } from '../utils/blockDom';
 
 interface UseEditorKeystrokesProps {
   doc: LoroDoc | null;
@@ -153,7 +155,7 @@ export function useEditorKeystrokes({
   }, [contentRef]);
 
   const focusNextBlock = useCallback((offset: number) => {
-    const nextBlock = document.getElementById(`doc-block-${index + offset}`);
+    const nextBlock = document.getElementById(blockDomId('doc', index + offset));
     const nextContent = nextBlock?.querySelector('.doc-block__content') as HTMLElement;
     if (nextContent) {
       nextContent.focus();
@@ -188,7 +190,7 @@ export function useEditorKeystrokes({
 
     setTimeout(() => {
       const nextContent = document
-        .getElementById(`doc-block-${index + 1}`)
+        .getElementById(blockDomId('doc', index + 1))
         ?.querySelector('.doc-block__content') as HTMLElement | null;
       // 通知は、これから書き込む新しい行のすぐ上に出す
       showEditNotice(
@@ -527,7 +529,7 @@ export function useEditorKeystrokes({
           onAfterEdit();
 
           setTimeout(() => {
-            const prevBlock = document.getElementById(`doc-block-${index - 1}`);
+            const prevBlock = document.getElementById(blockDomId('doc', index - 1));
             const prevContent = prevBlock?.querySelector('.doc-block__content') as HTMLElement;
             if (prevContent) {
               prevContent.focus();

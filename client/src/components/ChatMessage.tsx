@@ -12,6 +12,7 @@ import {
   formatReactionCount,
 } from '../utils/reactionUtils';
 import { useRoom } from '../contexts/RoomContext';
+import { blockDomId } from '../utils/blockDom';
 
 interface ChatMessageProps {
   nodeWithIndex: StreamNodeWithIndex;
@@ -145,7 +146,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
     <div
       className={`chat-message ${isOwn ? 'chat-message--own' : 'chat-message--other'} ${typeClass} ${headingClass}`}
       data-lv={step}
-      id={`chat-message-${index}`}
+      id={blockDomId('chat', index)}
       onClick={() => onJumpToNode(index, 'doc', 'chat-message')}
       style={{ cursor: 'pointer' }}
       title="クリックしてドキュメントへジャンプ"

@@ -1,4 +1,6 @@
-const SNAPSHOT_KEY_PREFIX = 'compact-chatment-snapshot-';
+import { LOCAL_KEYS, LOCAL_KEY_PREFIXES, SESSION_KEYS, localStore, sessionStore } from '../utils/storage';
+
+const SNAPSHOT_KEY_PREFIX = LOCAL_KEY_PREFIXES.snapshot;
 
 /**
  * Save a Loro snapshot to LocalStorage as Base64.
@@ -30,14 +32,14 @@ export function loadSnapshot(docId: string): Uint8Array | null {
  * Save the split-view ratio to LocalStorage.
  */
 export function saveSplitRatio(ratio: number): void {
-  localStorage.setItem('compact-chatment-split-ratio', String(ratio));
+  localStore.set(LOCAL_KEYS.splitRatio, String(ratio));
 }
 
 /**
  * Load the split-view ratio from LocalStorage.
  */
 export function loadSplitRatio(): number | null {
-  const val = localStorage.getItem('compact-chatment-split-ratio');
+  const val = localStore.get(LOCAL_KEYS.splitRatio);
   if (val === null) return null;
   const num = parseFloat(val);
   return isNaN(num) ? null : num;
@@ -47,10 +49,10 @@ export function loadSplitRatio(): number | null {
  * Save user info to LocalStorage.
  */
 export function saveUserName(name: string): void {
-  localStorage.setItem('compact-chatment-username', name);
+  localStore.set(LOCAL_KEYS.userName, name);
 }
 export function loadUserName(): string | null {
-  return localStorage.getItem('compact-chatment-username');
+  return localStore.get(LOCAL_KEYS.userName);
 }
 
 /**
@@ -59,25 +61,15 @@ export function loadUserName(): string | null {
  * （共用PCで、次の人に前の人の名前が入った状態で表示されないようにするため）。
  */
 export function clearLoginInfo(forgetOnDevice: boolean): void {
-  try {
-    for (const key of ['chatment-real-name', 'chatment-author-info', 'chatment-handle-options', 'chatment-user-id']) {
-      sessionStorage.removeItem(key);
-    }
-  } catch { }
+  for (const key of Object.values(SESSION_KEYS)) {
+    sessionStore.remove(key);
+  }
   if (!forgetOnDevice) return;
-  try {
-    for (const key of ['compact-chatment-username', 'compact-chatment-user-attribute', 'compact-chatment-user-age']) {
-      localStorage.removeItem(key);
-    }
-    // ルームごとの「同じ人です」確認済みの記録と、廃止した色番号の記録
-    const prefixes = ['chatment-room-name-', 'chatment-color-index-'];
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const key = localStorage.key(i);
-      if (key && prefixes.some(prefix => key.startsWith(prefix))) {
-        localStorage.removeItem(key);
-      }
-    }
-  } catch { }
+  for (const key of [LOCAL_KEYS.userName, LOCAL_KEYS.userAttribute, LOCAL_KEYS.userAge]) {
+    localStore.remove(key);
+  }
+  // ルームごとの「同じ人です」確認済みの記録と、廃止した色番号の記録
+  localStore.removeByPrefix([LOCAL_KEY_PREFIXES.roomName, LOCAL_KEY_PREFIXES.legacyColorIndex]);
 }
 /**
  * Create a debounced auto-save function.

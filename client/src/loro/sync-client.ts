@@ -1,5 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
+import { setUserActionSender } from './user-action';
+import type { RatioEntry } from '../types';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 export type RoomStatus = 'open' | 'closed' | 'hidden';
@@ -16,7 +18,7 @@ interface SyncClientOptions {
   onSnapshotReceived?: () => void;
   onConnectionChange: (state: ConnectionState) => void;
   onUserCountChange?: (count: number) => void;
-  onRatioChange?: (ratios: { id: string; ratio: number; docId: string; userName?: string }[]) => void;
+  onRatioChange?: (ratios: RatioEntry[]) => void;
   /** ルームの状態（開いている / 終了 / 非公開）が分かったとき・変わったとき */
   onRoomStatusChange?: (status: RoomStatus) => void;
   /** ルームに入れなかったとき（存在しない・非公開） */
@@ -60,6 +62,10 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket = io({
     transports: ['websocket', 'polling'],
     timeout: 5000,
+  });
+  // 操作ログの送り先（接続していないあいだは送らない）
+  setUserActionSender((payload) => {
+    if (socket && socket.connected) socket.emit('user-action', payload);
   });
 
   socket.on('connect', () => {
@@ -164,7 +170,7 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket.on('user-count', (count: number) => {
     onUserCountChange?.(count);
   });
-  socket.on('ratioChange', (ratios: any[]) => {
+  socket.on('ratioChange', (ratios: RatioEntry[]) => {
     onRatioChange?.(ratios);
   });
 
@@ -172,6 +178,7 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   return () => {
     clearRetry();
     unsubscribeLocalUpdates();
+    setUserActionSender(null);
     if (socket) {
       socket.disconnect();
       socket = null;
@@ -210,24 +217,6 @@ export function emitMobilePanel(panel: 'chat' | 'doc'): void {
   }
 }
 
-/** ユーザー操作ログ（ビフォアアフター付き）の型 */
-export interface UserActionPayload {
-  type: string;
-  targetId?: string;
-  before?: any;
-  after?: any;
-  contentPreview?: string;
-  actionDetails?: string;
-}
-
-/**
- * Send a user action log (with before/after) to the server for MongoDB storage.
- */
-export function emitUserAction(payload: UserActionPayload): void {
-  if (socket && socket.connected) {
-    socket.emit('user-action', payload);
-  }
-}
 export function getSocketId(): string | null {
   return socket?.id ?? null;
 }

@@ -2,9 +2,10 @@ import { useCallback, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
 import { updateDocContent, moveNodeByKeyboard, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
-import { emitUserAction } from '../loro/sync-client';
+import { emitUserAction } from '../loro/user-action';
 import { findDocScroller, keepInComfortZone } from '../utils/scrollFollow';
 import { hintKeyboardReorder } from './useFlipReorder';
+import { blockDomId } from '../utils/blockDom';
 
 /** el の中の、先頭から offset 文字目にカーソルを置く（文字数が足りなければ末尾） */
 function placeCaret(el: HTMLElement, offset: number) {
@@ -146,7 +147,7 @@ export function useBlockLoroSync({
       let frames = 0;
       const check = () => {
         const block = content.closest('.doc-block');
-        if (!content.isConnected || block?.id === `doc-block-${newIndex}` || ++frames > 30) {
+        if (!content.isConnected || block?.id === blockDomId('doc', newIndex) || ++frames > 30) {
           resolve();
           return;
         }

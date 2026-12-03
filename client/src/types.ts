@@ -70,3 +70,14 @@ export interface SplitViewState {
 
 export const PRESET_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀'] as const;
 export type PresetReaction = typeof PRESET_REACTIONS[number];
+
+/**
+ * 参加者1人の仕切りの位置（サーバーから ratioChange で届く）。
+ * ratio はドキュメント側の割合（0〜1）。
+ */
+export interface RatioEntry {
+  id: string;
+  ratio: number;
+  docId: string;
+  userName?: string;
+}

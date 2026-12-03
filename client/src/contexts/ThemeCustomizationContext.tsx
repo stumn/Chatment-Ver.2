@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { LOCAL_KEYS } from '../utils/storage';
 
 export type BackgroundStyle = 'solid' | 'gradient';
 export type BackgroundIntensity = 'normal' | 'soft';
@@ -19,7 +20,7 @@ export const DEFAULT_THEME_SETTINGS: ThemeCustomization = {
   reactionIcon: 'smile',
 };
 
-const STORAGE_KEY = 'chatment-theme-customization';
+const STORAGE_KEY = LOCAL_KEYS.themeCustomization;
 
 interface ThemeCustomizationContextValue {
   themeSettings: ThemeCustomization;

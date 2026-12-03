@@ -7,6 +7,7 @@ import { PersonTimeline } from './summary/PersonTimeline';
 import { SnapshotPanel } from './summary/SnapshotPanel';
 import { GROUP_COLOR_BY_KEY, type SnapshotItem, type TimelineData } from './summary/common';
 import { setDocumentTitle } from '../utils/documentTitle';
+import { LOCAL_KEYS, localStore } from '../utils/storage';
 
 /**
  * ルームのサマリー画面（/?view=summary#<docId>）
@@ -62,7 +63,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   // ルーム画面と同じテーマ（ライト／ダーク）を使う
   useEffect(() => {
     try {
-      const theme = localStorage.getItem('chatment-theme') === 'dark' ? 'dark' : 'light';
+      const theme = localStore.get(LOCAL_KEYS.theme) === 'dark' ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', theme);
     } catch { /* 読めなくてもライトで表示する */ }
   }, []);
