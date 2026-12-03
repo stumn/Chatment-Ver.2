@@ -19,9 +19,9 @@ const MIN_VALID_TIME = Date.UTC(2020, 0, 1);
 /** 5つのグループ（チャット側の割合で分ける） */
 const GROUPS = [
   { key: 'chat-only', label: ['チャット', 'だけ'], rule: 'チャット90%以上' },
-  { key: 'chat-more', label: ['チャット', '多め'], rule: 'チャット65〜90%' },
-  { key: 'half', label: ['半々', ''], rule: 'チャット35〜65%' },
-  { key: 'doc-more', label: ['ドキュメント', '多め'], rule: 'ドキュメント65〜90%' },
+  { key: 'chat-more', label: ['チャット', '多め'], rule: 'チャット60〜90%' },
+  { key: 'half', label: ['半々', ''], rule: 'チャット40〜60%' },
+  { key: 'doc-more', label: ['ドキュメント', '多め'], rule: 'ドキュメント60〜90%' },
   { key: 'doc-only', label: ['ドキュメント', 'だけ'], rule: 'ドキュメント90%以上' },
 ];
 const HALF_INDEX = 2;
@@ -47,8 +47,8 @@ function groupIndexOfRatio(docRatio) {
   // 小数の誤差で境目がずれないよう、0.1%単位に丸めてから比べる
   const chat = Math.round((1 - docRatio) * 1000) / 1000;
   if (chat >= 0.9) return 0;
-  if (chat >= 0.65) return 1;
-  if (chat > 0.35) return 2;
+  if (chat >= 0.6) return 1;
+  if (chat > 0.4) return 2;
   if (chat > 0.1) return 3;
   return 4;
 }

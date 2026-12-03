@@ -16,17 +16,17 @@ export const RATIO_STEP_COLORS = [
  * 比率 t（ドキュメント側）→ 0〜4 の段階。
  * server/summary.js の groupIndexOfRatio と同じ境目（変えるときは両方そろえる）。
  * - 0 チャットだけ    ：チャット90%以上
- * - 1 チャット多め    ：チャット65〜90%
- * - 2 半々            ：チャット35〜65%
- * - 3 ドキュメント多め：ドキュメント65〜90%
+ * - 1 チャット多め    ：チャット60〜90%
+ * - 2 半々            ：チャット40〜60%
+ * - 3 ドキュメント多め：ドキュメント60〜90%
  * - 4 ドキュメントだけ：ドキュメント90%以上
  */
 export function ratioStepIndex(t: number): number {
   // 小数の誤差で境目がずれないよう、0.1%単位に丸めてから比べる
   const chat = Math.round((1 - Math.max(0, Math.min(1, t))) * 1000) / 1000;
   if (chat >= 0.9) return 0;
-  if (chat >= 0.65) return 1;
-  if (chat > 0.35) return 2;
+  if (chat >= 0.6) return 1;
+  if (chat > 0.4) return 2;
   if (chat > 0.1) return 3;
   return 4;
 }

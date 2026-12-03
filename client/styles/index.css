@@ -31,7 +31,7 @@
    * 両端はインデント記号の色（--split-chat / --split-doc）そのもの。
    * 「多め」は、それに白を30%混ぜた色。白い背景で灰色と同じくらい見えるよう、白は30%に抑えている
    * （白45%だと、薄いオレンジが白い背景に溶けて見えにくかった）。
-   * 段階の境目は server/summary.js の groupIndexOfRatio と同じ（チャット90%・65%・35%・10%）。
+   * 段階の境目は server/summary.js の groupIndexOfRatio と同じ（チャット90%・60%・40%・10%）。
    */
   --ratio-chat-only: var(--split-chat);
   --ratio-chat-more: color-mix(in oklch, var(--split-chat) 70%, white);

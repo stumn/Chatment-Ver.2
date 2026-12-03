@@ -366,17 +366,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     }
   }, [currentAuthorInfo, isReady]);
 
-
-
-  let dominantClass = 'dominant-neutral';
-  let isDominantDoc = false;
-  if (ratio > 0.65) {
-    dominantClass = 'dominant-doc';
-    isDominantDoc = true;
-  } else if (ratio < 0.35) {
-    dominantClass = 'dominant-chat';
-  }
-
   const handleJumpToNode = useCallback((index: number, targetPanel: 'doc' | 'chat', source?: string) => {
     let targetBlockId = '';
     const nodeObj = nodes.find(n => n.index === index);
@@ -968,7 +957,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
         />
       )}
 
-      <main className={`app-main ${dominantClass}`} style={{ position: 'relative' }}>
+      <main className="app-main" style={{ position: 'relative' }}>
         <div className="split-view-shell">
           {isMobileLayout ? (
             <>

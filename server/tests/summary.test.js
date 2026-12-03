@@ -24,12 +24,11 @@ test('グループの境目（チャット側の割合で分ける）', () => {
   assert.equal(groupIndexOfRatio(0.0), 0); // チャット100%
   assert.equal(groupIndexOfRatio(0.1), 0); // チャット90% → だけ
   assert.equal(groupIndexOfRatio(0.11), 1);
-  assert.equal(groupIndexOfRatio(0.35), 1); // チャット65% → 多め
-  assert.equal(groupIndexOfRatio(0.36), 2); // チャット64% → 半々
-  assert.equal(groupIndexOfRatio(0.4), 2); // チャット60% → 半々
+  assert.equal(groupIndexOfRatio(0.4), 1); // チャット60% → 多め
+  assert.equal(groupIndexOfRatio(0.41), 2); // チャット59% → 半々
   assert.equal(groupIndexOfRatio(0.5), 2); // 最初の位置
-  assert.equal(groupIndexOfRatio(0.64), 2);
-  assert.equal(groupIndexOfRatio(0.65), 3); // ドキュメント65% → ドキュメント多め
+  assert.equal(groupIndexOfRatio(0.59), 2);
+  assert.equal(groupIndexOfRatio(0.6), 3); // ドキュメント60% → ドキュメント多め
   assert.equal(groupIndexOfRatio(0.9), 4); // ドキュメント90% → だけ
   assert.equal(groupIndexOfRatio(1.0), 4);
 });

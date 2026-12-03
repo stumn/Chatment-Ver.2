@@ -210,7 +210,9 @@
   max-width: 100%;
 }
 
-.gd-row--stretch { align-items: stretch; height: 100%; }
+/* 横に並べた部品の高さを、いちばん高いもの（右端の丸の図では左の画面枠）にそろえる。
+   height: 100% にすると図の欄いっぱいまで伸び、丸の列だけが画面枠より長くなるので付けない */
+.gd-row--stretch { align-items: stretch; }
 .gd-row--wrap { flex-wrap: wrap; }
 
 .gd-w-220 { width: 220px; }
@@ -335,9 +337,19 @@
   background: var(--text-muted);
 }
 
+/* 自分の丸：実際の画面と同じく、濃い色の輪で囲む（中の色は段階の色） */
 .gd-rail span.is-me,
 .gd-dot.is-me {
-  background: var(--guide-accent);
+  box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 4px var(--text-primary);
+}
+
+.gd-dot.is-me {
+  background: var(--bg-secondary);
+}
+
+/* 凡例の「あなた」は、色の5段階と少し離す */
+.gd-legend__me {
+  margin-top: 4px;
 }
 
 .gd-legend {

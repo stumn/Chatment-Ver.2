@@ -71,6 +71,18 @@ const IllustDivider: React.FC = () => (
   </div>
 );
 
+/**
+ * 右端の丸の色（5段階）。上から順に、仕切りが上にある（チャットが広い）人。
+ * 色は実際の丸と同じ（index.css の --ratio-*）。top は、その段階の丸が出るおおよその高さ。
+ */
+const RATIO_LEGEND = [
+  { color: 'var(--ratio-chat-only)', label: 'チャットだけ', top: '5%' },
+  { color: 'var(--ratio-chat-more)', label: 'チャット多め', top: '25%' },
+  { color: 'var(--ratio-half)', label: '半々', top: '50%' },
+  { color: 'var(--ratio-doc-more)', label: 'ドキュメント多め', top: '75%' },
+  { color: 'var(--ratio-doc-only)', label: 'ドキュメントだけ', top: '95%' },
+];
+
 /** ほかの人の仕切り（右端の丸） */
 const IllustOthers: React.FC = () => (
   <div className="gd-row gd-row--stretch">
@@ -80,15 +92,16 @@ const IllustOthers: React.FC = () => (
       <ChatBox className="gd-h-100" />
     </div>
     <div className="gd-rail" aria-hidden="true">
-      <span style={{ top: '14%' }} />
-      <span style={{ top: '30%' }} />
-      <span className="is-me" style={{ top: '50%' }} />
-      <span style={{ top: '64%' }} />
-      <span style={{ top: '82%' }} />
+      {RATIO_LEGEND.map((r, i) => (
+        // 真ん中（半々）の丸を「あなた」にする
+        <span key={r.label} className={i === 2 ? 'is-me' : undefined} style={{ top: r.top, background: r.color }} />
+      ))}
     </div>
     <div className="gd-legend">
-      <div><span className="gd-dot" /> ほかの人の仕切り</div>
-      <div><span className="gd-dot is-me" /> あなたの仕切り</div>
+      {RATIO_LEGEND.map((r) => (
+        <div key={r.label}><span className="gd-dot" style={{ background: r.color }} /> {r.label}</div>
+      ))}
+      <div className="gd-legend__me"><span className="gd-dot is-me" /> あなた</div>
     </div>
   </div>
 );
@@ -254,7 +267,7 @@ const PC_STEPS: GuideStep[] = [
   },
   {
     title: 'みんなの使い方が、ちょっとだけ見える',
-    body: '右端の丸は、ほかの人の仕切りの位置です。チャット寄りの人、ドキュメント寄りの人が、なんとなく分かります。',
+    body: '右端の丸は、ほかの人の仕切りの位置です。オレンジほどチャットを広く、青ほどドキュメントを広く使っています。丸をクリックすると、自分の仕切りをその位置に合わせられます。',
     Illust: IllustOthers,
   },
   STEP_REACTION,
