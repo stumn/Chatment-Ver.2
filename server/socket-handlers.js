@@ -1,6 +1,7 @@
 const { User, Room, RoomMember } = require('./db');
 const { getSnapshot, applyUpdate } = require('./snapshot-manager');
 const { groupIndexOfRatio } = require('./summary');
+const { sanitizeUserAction } = require('./lib/sanitize');
 
 // docId -> ルームの状態（'open' | 'closed' | 'hidden'）
 // 書き込みのたびにデータベースへ問い合わせないよう、メモリに覚えておく。
@@ -413,19 +414,17 @@ function registerSocketHandlers(io, helpers) {
 
     socket.on('user-action', async (payload) => {
       if (!socket.docId) return;
+      // 形や大きさがおかしいものは保存しない（ログが際限なく膨らまないように）
+      const action = sanitizeUserAction(payload);
+      if (!action) return;
       try {
         await saveUserActionLog({
           docId: socket.docId,
           roomId: socket.roomId || null,
-          type: payload.type || 'unknown',
           author: socket.userName || 'unknown',
           userAttribute: socket.userAttribute || '',
           userAgeGroup: socket.userAgeGroup || '',
-          targetId: payload.targetId,
-          contentPreview: payload.contentPreview,
-          actionDetails: payload.actionDetails,
-          before: payload.before ?? null,
-          after: payload.after ?? null,
+          ...action,
         });
       } catch (err) {
         console.error('[WS] Failed to save user action log:', err.message);

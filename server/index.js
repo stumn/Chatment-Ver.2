@@ -10,6 +10,7 @@ const { registerIntegrationRoutes } = require('./integration');
 const { getRoomSummary, getRoomTimeline, jstDayRange } = require('./summary');
 const { saveSnapshot, startAutoSnapshot } = require('./summary-snapshots');
 const { getLiveDistribution, listRatioDocIds } = require('./socket-handlers');
+const { clipString } = require('./lib/sanitize');
 // スナップショットの自動検知（サーバー起動時に始める）
 let autoSnapshot = null;
 
@@ -24,6 +25,9 @@ app.use(cors());
 app.use(express.json());
 
 // ─── Helpers ────────────────────────────────────────────
+
+// 500エラーのときにブラウザへ返す文言。内部のエラー内容はサーバーのログにだけ残す
+const INTERNAL_ERROR_MESSAGE = 'サーバーでエラーが発生しました。';
 
 async function saveSystemLog(level, event, details = {}, roomId = null, docId = null) {
   try {
@@ -85,7 +89,7 @@ app.post('/api/rooms', async (req, res) => {
     res.json(room);
   } catch (err) {
     console.error('[API] POST room error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -101,7 +105,7 @@ app.get('/api/rooms', async (req, res) => {
     res.json(formatted);
   } catch (err) {
     console.error('[API] GET rooms error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -119,7 +123,7 @@ app.get('/api/rooms/:roomId', async (req, res) => {
     res.json(roomObj);
   } catch (err) {
     console.error('[API] GET room error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -144,7 +148,7 @@ app.post('/api/rooms/:roomId/status', async (req, res) => {
     res.json(room);
   } catch (err) {
     console.error('[API] POST room status error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -165,7 +169,7 @@ app.post('/api/rooms/:roomId/summary-visibility', async (req, res) => {
     res.json(room);
   } catch (err) {
     console.error('[API] POST summary visibility error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -191,7 +195,7 @@ app.get('/api/rooms/:roomId/summary', async (req, res) => {
     res.json({ title: room.title || '', status: room.status, summaryPublic: !!room.summaryPublic, ...summary });
   } catch (err) {
     console.error('[API] GET summary error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -225,7 +229,7 @@ app.get('/api/rooms/:roomId/summary/timeline', async (req, res) => {
     res.json(timeline);
   } catch (err) {
     console.error('[API] GET summary timeline error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -245,7 +249,7 @@ app.get('/api/rooms/:roomId/summary/snapshots', async (req, res) => {
     res.json({ snapshots });
   } catch (err) {
     console.error('[API] GET summary snapshots error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -269,7 +273,7 @@ app.post('/api/rooms/:roomId/summary/snapshots', async (req, res) => {
     res.json(snapshot);
   } catch (err) {
     console.error('[API] POST summary snapshot error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
@@ -277,11 +281,13 @@ app.post('/api/rooms/:roomId/export-log', async (req, res) => {
   try {
     const room = await Room.findOne({ docId: req.params.roomId });
     if (!room) return res.status(404).json({ error: 'Room not found' });
-    const details = req.body?.details || {};
+    const rawDetails = req.body?.details;
+    const details = rawDetails && typeof rawDetails === 'object' ? rawDetails : {};
+    const type = clipString(details.type, 64);
     await saveUserActionLog({
       docId: room.docId,
       roomId: room._id.toString(),
-      type: details.type || 'export',
+      type: type && /^[A-Za-z0-9:_-]+$/.test(type) ? type : 'export',
       author: 'admin',
       actionDetails: JSON.stringify({
         order: details.order,
@@ -295,18 +301,27 @@ app.post('/api/rooms/:roomId/export-log', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     console.error('[API] POST export log error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 
+// 文書の中身（管理画面のコピー機能で使う）。
+// ルームとして登録されている文書だけを返す（存在しない docId で文書がメモリに作られないように）。
+// 非公開（hidden）のルームは、ソケットの入室と同じく管理者だけが取り出せる。
 app.get('/api/snapshot/:docId', async (req, res) => {
   try {
-    const snapshot = await getSnapshot(req.params.docId);
+    const room = await Room.findOne({ docId: req.params.docId }).select('docId status');
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (room.status === 'hidden' && req.query.admin !== 'true') {
+      return res.status(403).json({ error: 'このルームにはアクセスできません。' });
+    }
+    // ルームの存在を確認済みなので、新しい文書なら初期ブロックもすぐ保存する
+    const snapshot = await getSnapshot(room.docId, { persistNew: true });
     res.set('Content-Type', 'application/octet-stream');
     res.send(Buffer.from(snapshot));
   } catch (err) {
     console.error('[API] GET snapshot error:', err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: INTERNAL_ERROR_MESSAGE });
   }
 });
 

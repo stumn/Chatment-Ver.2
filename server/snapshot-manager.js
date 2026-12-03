@@ -15,6 +15,8 @@ const loadingDocs = new Map();
 const lastAccess = new Map();
 // docId -> { timer, chain }（保存の予約と、保存処理の順番待ちの列）
 const saveStates = new Map();
+// 初期ブロックを作ったが、まだ保存を予約していない文書（persistNew なしで読み込まれたもの）
+const unsavedNewDocs = new Set();
 
 function seedEmptyBlocks(doc) {
   // Initialize the movable list container
@@ -68,6 +70,9 @@ async function loadDoc(docId, { persistNew }) {
       // 初期ブロックもすぐ保存しておく。保存しないままサーバーが再起動すると、
       // 別の初期ブロックが作り直され、参加者の手元の初期ブロックと合わさって倍に増えてしまう。
       scheduleSave(docId, doc);
+    } else {
+      // あとから persistNew つきで呼ばれたとき（入室時など）に保存できるよう覚えておく
+      unsavedNewDocs.add(docId);
     }
   }
 
@@ -85,7 +90,7 @@ async function getOrCreateDoc(docId, { persistNew = false } = {}) {
   lastAccess.set(docId, Date.now());
 
   const cached = docCache.get(docId);
-  if (cached) return cached;
+  if (cached) return persistIfNew(docId, cached, persistNew);
 
   let loading = loadingDocs.get(docId);
   if (!loading) {
@@ -99,7 +104,17 @@ async function getOrCreateDoc(docId, { persistNew = false } = {}) {
       });
     loadingDocs.set(docId, loading);
   }
-  return loading;
+  // 読み込み中の文書を待つ場合も、persistNew の指定は守る
+  return persistIfNew(docId, await loading, persistNew);
+}
+
+/**
+ * persistNew の指定があり、まだ保存していない新しい文書なら保存を予約する。
+ * （以前は、先に persistNew なしで読み込まれてキャッシュに入った文書は、入室時にも保存されなかった）
+ */
+function persistIfNew(docId, doc, persistNew) {
+  if (persistNew && unsavedNewDocs.has(docId)) scheduleSave(docId, doc);
+  return doc;
 }
 
 /**
@@ -155,6 +170,7 @@ function flushSave(docId) {
  * 保存を予約する。予約済みなら何もしない（1秒に1回までにまとめる）。
  */
 function scheduleSave(docId, doc) {
+  unsavedNewDocs.delete(docId);
   const state = getSaveState(docId);
   state.doc = doc;
   state.dirty = true;
@@ -211,6 +227,7 @@ function startIdleUnload(isInUse) {
       if (isInUse(docId) || lastAccess.get(docId) !== accessedAt || (state && (state.timer || state.dirty))) continue;
 
       docCache.delete(docId);
+      unsavedNewDocs.delete(docId);
       lastAccess.delete(docId);
       saveStates.delete(docId);
       console.log(`[Snapshot] Unloaded idle doc "${docId}"`);

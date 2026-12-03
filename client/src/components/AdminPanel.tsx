@@ -143,7 +143,7 @@ export const AdminPanel: React.FC = () => {
   const handleExport = async (room: Room) => {
     try {
       setIsExportLoading(true);
-      const res = await fetch(`/api/snapshot/${room.docId}`);
+      const res = await fetch(`/api/snapshot/${encodeURIComponent(room.docId)}?admin=true`);
       if (!res.ok) {
         if (res.status === 404) {
           throw new Error('ルームが見つかりません。');
