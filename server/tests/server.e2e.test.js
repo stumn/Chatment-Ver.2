@@ -1,0 +1,269 @@
+/**
+ * サーバー全体の動作確認（REST API と Socket.IO）。データベースは偽物を使う。
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { io: connect } = require('socket.io-client');
+const { LoroDoc } = require('loro-crdt');
+const { startTestServer } = require('./helpers/test-server');
+
+let srv;
+const clients = [];
+
+test.before(async () => { srv = await startTestServer(); });
+test.after(async () => {
+  clients.forEach((c) => c.disconnect());
+  await srv.docs.flushAllSaves();
+  await srv.close();
+});
+
+const api = (path, opts = {}) => fetch(`${srv.url}${path}`, {
+  ...opts,
+  headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  body: opts.body ? JSON.stringify(opts.body) : undefined,
+});
+
+async function createRoom(extra = {}) {
+  const res = await api('/api/rooms', { method: 'POST', body: { title: 't', expectedParticipants: 10 } });
+  const room = await res.json();
+  Object.assign(srv.models.Room.docs.find((r) => r.docId === room.docId), extra);
+  return room;
+}
+
+function client() {
+  const c = connect(srv.url, { transports: ['websocket'], forceNew: true });
+  clients.push(c);
+  return c;
+}
+const once = (c, event, ms = 2000) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`timeout waiting for ${event}`)), ms);
+  c.once(event, (data) => { clearTimeout(timer); resolve(data); });
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function joined(docId, { device = 'desktop', isAdmin = false } = {}) {
+  const c = client();
+  await once(c, 'connect');
+  c.emit('client-device', device);
+  const snap = once(c, 'sync-snapshot');
+  c.emit('join-doc', { docId, isAdmin });
+  const doc = new LoroDoc();
+  doc.import(new Uint8Array(await snap));
+  return { c, doc };
+}
+
+// ─── REST ───
+
+test('POST /api/rooms：想定参加者数は必須で、範囲外は丸める', async () => {
+  assert.equal((await api('/api/rooms', { method: 'POST', body: {} })).status, 400);
+  assert.equal((await api('/api/rooms', { method: 'POST', body: { expectedParticipants: 'abc' } })).status, 400);
+  const res = await api('/api/rooms', { method: 'POST', body: { title: 'x', expectedParticipants: 5000 } });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).expectedParticipants, 1000);
+});
+
+test('GET /api/rooms と /api/rooms/:id：想定参加者数がないルームは50で補う', async () => {
+  const room = await createRoom({ expectedParticipants: undefined });
+  const list = await (await api('/api/rooms')).json();
+  assert.equal(list.find((r) => r.docId === room.docId).expectedParticipants, 50);
+  assert.equal((await (await api(`/api/rooms/${room.docId}`)).json()).expectedParticipants, 50);
+  assert.equal((await api('/api/rooms/nope')).status, 404);
+});
+
+test('GET /api/snapshot：存在しない docId は404で、文書も作らない', async () => {
+  const res = await api('/api/snapshot/does-not-exist');
+  assert.equal(res.status, 404);
+  const docsBefore = srv.models.DocumentSnapshot.docs.length;
+  await srv.docs.flushAllSaves();
+  assert.equal(srv.models.DocumentSnapshot.docs.length, docsBefore);
+});
+
+test('GET /api/snapshot：非公開ルームは管理者だけ。返した新規文書は保存される', async () => {
+  const room = await createRoom({ status: 'hidden' });
+  assert.equal((await api(`/api/snapshot/${room.docId}`)).status, 403);
+  const res = await api(`/api/snapshot/${room.docId}?admin=true`);
+  assert.equal(res.status, 200);
+  const doc = new LoroDoc();
+  doc.import(new Uint8Array(await res.arrayBuffer()));
+  assert.equal(doc.getMovableList('stream').length, 5);
+  await srv.docs.flushAllSaves();
+  assert.ok(srv.models.DocumentSnapshot.docs.some((d) => d.docId === room.docId));
+});
+
+test('500エラーでは内部のエラー内容を返さない', async () => {
+  const original = srv.models.Room.find;
+  srv.models.Room.find = () => { throw new Error('secret internal detail'); };
+  try {
+    const res = await api('/api/rooms');
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.ok(!JSON.stringify(body).includes('secret'));
+  } finally {
+    srv.models.Room.find = original;
+  }
+});
+
+test('サマリー：非公開は403、管理者は見られる、日付の形が違えば400', async () => {
+  const room = await createRoom();
+  assert.equal((await api(`/api/rooms/${room.docId}/summary`)).status, 403);
+  assert.equal((await api(`/api/rooms/${room.docId}/summary?admin=true`)).status, 200);
+  assert.equal((await api(`/api/rooms/${room.docId}/summary?admin=true&day=2026-1-1`)).status, 400);
+  assert.equal((await api(`/api/rooms/${room.docId}/summary/timeline?admin=true`)).status, 400);
+  assert.equal((await api(`/api/rooms/${room.docId}/summary/timeline?admin=true&day=2026-12-01`)).status, 200);
+  assert.equal((await api(`/api/rooms/nope/summary?admin=true`)).status, 404);
+
+  await api(`/api/rooms/${room.docId}/summary-visibility`, { method: 'POST', body: { summaryPublic: true } });
+  assert.equal((await api(`/api/rooms/${room.docId}/summary`)).status, 200);
+  const snaps = await (await api(`/api/rooms/${room.docId}/summary/snapshots?day=2026-12-01`)).json();
+  assert.deepEqual(snaps, { snapshots: [] });
+});
+
+test('サマリーの手動保存：管理者だけ。仕切りを使う人がいなければ409、いれば保存', async () => {
+  const room = await createRoom();
+  const path = `/api/rooms/${room.docId}/summary/snapshots`;
+  assert.equal((await api(path, { method: 'POST', body: {} })).status, 403);
+  assert.equal((await api(`${path}?admin=true`, { method: 'POST', body: {} })).status, 409);
+
+  const { c } = await joined(room.docId);
+  c.emit('ratioChange', 0.95);
+  await wait(50);
+  const res = await api(`${path}?admin=true`, { method: 'POST', body: { note: 'メモ' } });
+  assert.equal(res.status, 200);
+  const saved = await res.json();
+  assert.equal(saved.total, 1);
+  assert.deepEqual(saved.groups, [0, 0, 0, 0, 1]);
+  c.disconnect();
+});
+
+// ─── Socket.IO ───
+
+test('存在しないルーム・非公開ルームには入れない', async () => {
+  const c = client();
+  await once(c, 'connect');
+  const err = once(c, 'room-error');
+  c.emit('join-doc', { docId: 'nope' });
+  assert.equal((await err).code, 'not-found');
+
+  const hidden = await createRoom({ status: 'hidden' });
+  const err2 = once(c, 'room-error');
+  c.emit('join-doc', { docId: hidden.docId });
+  assert.equal((await err2).code, 'hidden');
+  c.disconnect();
+});
+
+test('更新はほかの参加者に届き、閉じたルームでは捨てられる', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  const b = await joined(room.docId);
+
+  a.doc.getMovableList('stream').get(0).get('content').insert(0, 'hello');
+  a.doc.commit();
+  const received = once(b.c, 'receive-update');
+  a.c.emit('send-update', { docId: room.docId, update: a.doc.export({ mode: 'update' }) });
+  b.doc.import(new Uint8Array(await received));
+  assert.equal(b.doc.getMovableList('stream').get(0).get('content').toString(), 'hello');
+
+  // 管理画面で終了にすると、入室中の人に知らされる
+  const statusMsg = once(b.c, 'room-status');
+  await api(`/api/rooms/${room.docId}/status`, { method: 'POST', body: { status: 'closed' } });
+  assert.equal(await statusMsg, 'closed');
+
+  const before = (await srv.docs.getOrCreateDoc(room.docId)).export({ mode: 'snapshot' }).length;
+  const reply = once(a.c, 'room-status');
+  a.doc.getMovableList('stream').get(0).get('content').insert(0, 'x');
+  a.doc.commit();
+  a.c.emit('send-update', { docId: room.docId, update: a.doc.export({ mode: 'update' }) });
+  assert.equal(await reply, 'closed');
+  const after = (await srv.docs.getOrCreateDoc(room.docId)).export({ mode: 'snapshot' }).length;
+  assert.equal(after, before);
+  a.c.disconnect();
+  b.c.disconnect();
+});
+
+test('user-action：正しいものだけ保存し、名前などはソケットの情報を使う', async () => {
+  const room = await createRoom();
+  const { c } = await joined(room.docId);
+  const ack = once(c, 'login-ack');
+  c.emit('login', { userName: 'たろう', attribute: '学部生', ageGroup: '20s' });
+  await ack;
+  c.emit('user-action', { type: 'doc-edit', targetId: 'blk-1', after: { text: 'a' }, author: 'なりすまし' });
+  c.emit('user-action', { type: 'bad type!' });
+  c.emit('user-action', null);
+  c.emit('user-action', { type: 'huge', after: { text: 'x'.repeat(50 * 1024) } });
+  await wait(100);
+  const logs = srv.models.UserActionLog.docs.filter((l) => l.docId === room.docId && l.type !== 'ratio-state');
+  assert.deepEqual(logs.map((l) => l.type).sort(), ['doc-edit', 'huge']);
+  const edit = logs.find((l) => l.type === 'doc-edit');
+  assert.equal(edit.author, 'たろう');
+  assert.equal(edit.userAttribute, '学部生');
+  assert.deepEqual(edit.after, { text: 'a' });
+  assert.equal(logs.find((l) => l.type === 'huge').after.truncated, true);
+  c.disconnect();
+});
+
+test('仕切りの位置：PC表示の人に配られ、スマホ表示の人には配られない', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  const b = await joined(room.docId);
+  const m = await joined(room.docId, { device: 'mobile' });
+  let mobileGot = false;
+  m.c.on('ratioChange', () => { mobileGot = true; });
+
+  const got = new Promise((resolve) => {
+    b.c.on('ratioChange', (list) => { if (list.some((r) => r.id === a.c.id)) resolve(list); });
+  });
+  a.c.emit('ratioChange', 0.3);
+  const list = await got;
+  assert.deepEqual(list.find((r) => r.id === a.c.id), { id: a.c.id, ratio: 0.3, docId: room.docId });
+  m.c.emit('ratioChange', 0.9); // スマホからの位置は無視される
+  await wait(100);
+  assert.equal(mobileGot, false);
+  // ドキュメント30% = チャット70% → 「チャット多め」
+  assert.deepEqual(srv.realtime.getLiveDistribution(room.docId).groups, [0, 1, 0, 0, 0]);
+  assert.ok(srv.realtime.listRatioDocIds().includes(room.docId));
+  [a, b, m].forEach(({ c }) => c.disconnect());
+});
+
+test('入室前に届いた仕切りの位置も、入室後に反映される', async () => {
+  const room = await createRoom();
+  const c = client();
+  await once(c, 'connect');
+  c.emit('client-device', 'desktop');
+  c.emit('ratioChange', 0.5);
+  const snap = once(c, 'sync-snapshot');
+  c.emit('join-doc', { docId: room.docId });
+  await snap;
+  assert.deepEqual(srv.realtime.getLiveDistribution(room.docId).groups, [0, 0, 1, 0, 0]);
+  c.disconnect();
+});
+
+test('編集中のブロック：ほかの人には occupied を返し、編集終了・切断で解除する', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  const b = await joined(room.docId);
+  const begin = (c, blockId) => new Promise((r) => c.emit('edit-begin', { blockId }, r));
+
+  assert.deepEqual(await begin(a.c, 'blk-1'), { occupied: false });
+  assert.deepEqual(await begin(b.c, 'blk-1'), { occupied: true });
+  a.c.emit('edit-end', { blockId: 'blk-1' });
+  await wait(50);
+  assert.deepEqual(await begin(b.c, 'blk-1'), { occupied: false });
+  assert.deepEqual(await begin(a.c, 'blk-1'), { occupied: true });
+  b.c.disconnect();
+  await wait(50);
+  assert.deepEqual(await begin(a.c, 'blk-1'), { occupied: false });
+  assert.deepEqual(await begin(a.c, ''), { occupied: false }, '不正な blockId は押さえない');
+  a.c.disconnect();
+});
+
+test('人数が入室・退室のたびに配られる', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  const counted = once(a.c, 'user-count');
+  const b = await joined(room.docId);
+  assert.equal(await counted, 2);
+  const after = once(a.c, 'user-count');
+  b.c.disconnect();
+  assert.equal(await after, 1);
+  a.c.disconnect();
+});

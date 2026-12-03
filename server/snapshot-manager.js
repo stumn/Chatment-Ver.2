@@ -188,12 +188,11 @@ async function flushAllSaves() {
 
 /**
  * Apply a binary update from a client, merge into the server doc, and schedule persistence.
- * socketMeta: { roomId, userAttribute, userAgeGroup } — ソケット由来のユーザー情報
  *
  * 以前は更新のたびに文書全体を書き出してデータベースへ保存していたため、
  * 文書が大きくなるとサーバー全体が固まる原因になっていた。
  */
-async function applyUpdate(docId, updateBinary, socketMeta = {}) {
+async function applyUpdate(docId, updateBinary) {
   const doc = await getOrCreateDoc(docId);
 
   try {

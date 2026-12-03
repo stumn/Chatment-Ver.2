@@ -15,5 +15,8 @@
     "loro-crdt": "^1.4.4",
     "mongoose": "^8.10.1",
     "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
   }
 }
