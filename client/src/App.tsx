@@ -30,6 +30,9 @@ import type { UndoRedoTargetInfo } from './loro/undo-manager';
 import { LOCAL_KEYS, localStore } from './utils/storage';
 import { blockDomId, flashElement } from './utils/blockDom';
 
+/** 慎重モードを切り替えたときの案内を出しておく時間 */
+const CAUTIOUS_TOOLTIP_MS = 10000;
+
 export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false, roomStatus: initialRoomStatus = 'open' }) => {
   // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
   const canOpenSummary = summaryPublic || isAdmin;
@@ -95,10 +98,9 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   useEffect(() => {
     if (!cautiousTooltip) return;
 
-    const timeoutMs = cautiousTooltip === 'オフになりました。' ? 5000 : 10000;
     const timer = window.setTimeout(() => {
       setCautiousTooltip(null);
-    }, timeoutMs);
+    }, CAUTIOUS_TOOLTIP_MS);
 
     return () => window.clearTimeout(timer);
   }, [cautiousTooltip]);
