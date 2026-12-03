@@ -11,6 +11,7 @@ import { DocPanel } from './components/DocPanel';
 import { ChatPanel } from './components/ChatPanel';
 import { ChatInput } from './components/ChatInput';
 import { GuideModal } from './components/GuideModal';
+import { setDocumentTitle } from './utils/documentTitle';
 import { EditNoticeToast } from './components/EditNoticeToast';
 import { OutlineSidebar } from './components/OutlineSidebar';
 import { ExportDialog } from './components/ExportDialog';
@@ -1161,6 +1162,17 @@ export const App: React.FC = () => {
 
   // サマリー画面（/?view=summary#<docId>）。見てよいかはサーバーのAPIが判断する
   const isSummaryView = new URLSearchParams(window.location.search).get('view') === 'summary';
+
+  // タブ名：管理画面は「管理 - Chatment」、ルームは「ルーム名 - Chatment」。
+  // サマリー画面はルーム名を自分で受け取るので、SummaryPage の中で設定する
+  useEffect(() => {
+    if (isSummaryView) return;
+    if (isAdminPanel) {
+      setDocumentTitle('管理');
+    } else {
+      setDocumentTitle(roomState.verifiedDocId ? roomState.title : null);
+    }
+  }, [isAdminPanel, isSummaryView, roomState.verifiedDocId, roomState.title]);
 
   useEffect(() => {
     if (isAdminPanel || isSummaryView) return;

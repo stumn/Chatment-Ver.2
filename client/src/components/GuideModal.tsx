@@ -39,6 +39,28 @@ const Grip: React.FC = () => (
   </span>
 );
 
+/**
+ * インデントの記号（› と »）。実物（BlockTimelineCircle）と同じ線の図で描く。
+ * 色は、チャットから書いた行ならオレンジ、ドキュメントで書いた行なら青。
+ */
+const IndentMark: React.FC<{ level: 1 | 2; from: 'chat' | 'doc' }> = ({ level, from }) => (
+  <svg
+    className={`gd-indent gd-indent--${from}`}
+    width={level === 1 ? 12 : 19}
+    height="12"
+    viewBox={level === 1 ? '0 0 10 10' : '0 0 16 10'}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    role="img"
+    aria-label={level === 1 ? '›' : '»'}
+  >
+    <path d={level === 1 ? 'M3 1.5l4 3.5-4 3.5' : 'M3 1.5l4 3.5-4 3.5 M9 1.5l4 3.5-4 3.5'} />
+  </svg>
+);
+
 /* ───────── 図（1枚ずつ） ───────── */
 
 /** 同じ投稿が両方に出る */
@@ -54,7 +76,6 @@ const IllustUnified: React.FC = () => (
       <div className="gd-bubble">すごい、速い</div>
       <div className="gd-bubble gd-line--hl">授業でも使えそう！</div>
     </ChatBox>
-    <div className="gd-caption">同じ投稿が、両方に出る</div>
   </div>
 );
 
@@ -124,47 +145,103 @@ const IllustReaction: React.FC = () => (
   </div>
 );
 
-/** ドキュメントを編集・左端の6点で並べ替え */
+/** ドキュメントを編集・行の先頭のスペースでインデント・左端の6点で並べ替え */
 const IllustEdit: React.FC = () => (
-  <div className="gd-col gd-w-420">
-    <DocBox>
-      <div className="gd-heading">＃質疑</div>
-      <div className="gd-edit-row">
-        <Grip />
-        <div className="gd-line gd-line--editing">・評価はどうした？<span className="gd-caret" /></div>
+  <div className="gd-col">
+    <div className="gd-row gd-row--wrap gd-row--top">
+      <div className="gd-col gd-w-280">
+        <DocBox>
+          <div className="gd-heading">＃質疑</div>
+          <div className="gd-edit-row">
+            <Grip />
+            <div className="gd-line gd-line--mark"><span className="gd-mark gd-mark--chat" />評価はどうした？</div>
+          </div>
+          {/* 行の先頭でスペースを押した直後：› が付いて1段下がる（ドキュメントで書いたので青） */}
+          <div className="gd-edit-row gd-edit-row--indent">
+            <Grip />
+            <div className="gd-line gd-line--mark gd-line--editing">
+              <IndentMark level={1} from="doc" />基準は配った？<span className="gd-caret" />
+            </div>
+          </div>
+          {/* チャットから書いた行のインデントはオレンジ */}
+          <div className="gd-edit-row gd-edit-row--indent gd-edit-row--lifted">
+            <Grip />
+            <div className="gd-line gd-line--mark"><IndentMark level={1} from="chat" />ほかの教科でも使える？</div>
+          </div>
+        </DocBox>
+        {/* 行の先頭で押すキー */}
+        <div className="gd-keys">
+          <div>
+            <kbd className="gd-key">スペース</kbd>（または <kbd className="gd-key">Tab</kbd>）
+            で1段下げる <IndentMark level={1} from="doc" /> <IndentMark level={2} from="doc" />
+          </div>
+          <div>
+            <kbd className="gd-key">Backspace</kbd>（または <kbd className="gd-key">Shift</kbd>+<kbd className="gd-key">Tab</kbd>）
+            で戻す
+          </div>
+        </div>
       </div>
-      <div className="gd-edit-row gd-edit-row--lifted">
-        <Grip />
-        <div className="gd-line">・ほかの教科でも使える？</div>
+
+      {/* 行にマウスを乗せると出るメニュー（実物の BlockActionToolbar と同じ並び） */}
+      <div className="gd-hover">
+        <div className="gd-hover__title">行にマウスを乗せると</div>
+        <div className="gd-tb" aria-hidden="true">
+          <span className="gd-tb__grip"><Grip /></span>
+          <div className="gd-tb__grid">
+            <div className="gd-tb__row">
+              <span className="gd-tb__btn is-active">◯</span>
+              <span className="gd-tb__btn gd-tb__btn--chev">›</span>
+              <span className="gd-tb__btn gd-tb__btn--chev">»</span>
+            </div>
+            <div className="gd-tb__row">
+              <span className="gd-tb__btn gd-tb__btn--sm">H1</span>
+              <span className="gd-tb__btn gd-tb__btn--sm is-active">●</span>
+            </div>
+          </div>
+        </div>
+        <ul className="gd-hover__list">
+          <li><b>◯ <span className="gd-big-chev">›</span> <span className="gd-big-chev">»</span></b> 段を切り替え</li>
+          <li><b>H1</b> 見出しにする</li>
+          <li><b>●</b> ふつうの行に戻す</li>
+        </ul>
       </div>
-      <div className="gd-edit-row">
-        <Grip />
-        <div className="gd-line">・準備にかかった時間は？</div>
-      </div>
-    </DocBox>
-    <div className="gd-caption">クリックで編集／左端の6点をつかんで並べ替え</div>
+    </div>
   </div>
 );
 
-/** 目次とミニマップからジャンプ */
+/**
+ * 目次・ミニマップの記号の見本（凡例）。
+ * mark はミニマップの左の記号、line は右の線（反応の向き）。row は右側の見本の行。
+ */
+const OUTLINE_LEGEND: { mark: 'h1' | 'chat' | 'doc'; line?: 'h1' | 'pos' | 'neg'; row: React.ReactNode; rowClass?: string }[] = [
+  { mark: 'h1', line: 'h1', row: <span className="gd-heading">＃ 見出し</span> },
+  { mark: 'chat', row: <><span className="gd-mark gd-mark--chat" />チャットから書いた投稿</> },
+  { mark: 'doc', row: <><span className="gd-mark gd-mark--doc" />ドキュメントで書いた投稿</> },
+  { mark: 'doc', line: 'pos', row: <><span className="gd-mark gd-mark--doc" />👍 が多い</>, rowClass: 'is-pos' },
+  { mark: 'doc', line: 'neg', row: <><span className="gd-mark gd-mark--doc" />👎 が多い</>, rowClass: 'is-neg' },
+];
+
+/** 目次・ミニマップの見方（左：閉じたときのミニマップ、右：記号の意味） */
 const IllustJump: React.FC = () => (
-  <div className="gd-row gd-row--wrap">
-    <div className="gd-toc">
-      <div className="gd-toc__title">目次</div>
-      <div className="gd-heading">＃コメント</div>
-      <div className="gd-toc__item">・授業でも使えそう</div>
-      <div className="gd-heading">＃質疑</div>
-      <div className="gd-toc__item gd-line--hl">・評価はどうした？</div>
+  <div className="gd-col">
+    <div className="gd-outline">
+      <div className="gd-outline__map" aria-hidden="true">
+        {OUTLINE_LEGEND.map((r, i) => (
+          <div key={i} className="gd-outline__cell">
+            {r.mark === 'h1'
+              ? <span className="gd-outline__hash">#</span>
+              : <span className={`gd-mark gd-mark--${r.mark}`} />}
+            <span className={`gd-outline__line ${r.line ? `is-${r.line}` : ''}`} />
+          </div>
+        ))}
+      </div>
+      <div className="gd-outline__rows">
+        {OUTLINE_LEGEND.map((r, i) => (
+          <div key={i} className={`gd-outline__row ${r.rowClass ?? ''}`}>{r.row}</div>
+        ))}
+      </div>
     </div>
-    <div className="gd-minimap" aria-hidden="true">
-      <span className="is-on" /><span /><span className="is-on" /><span />
-    </div>
-    <div className="gd-arrow" aria-hidden="true">→</div>
-    <DocBox className="gd-w-240">
-      <div className="gd-heading">＃質疑</div>
-      <div className="gd-line gd-line--hl">・評価はどうした？</div>
-      <div className="gd-note">クリックした場所へジャンプ</div>
-    </DocBox>
+    <div className="gd-caption">← 目次を閉じると、細いミニマップになる／クリックでその場所へ</div>
   </div>
 );
 
@@ -199,7 +276,7 @@ const IllustMobileUnified: React.FC = () => (
         <div className="gd-mini__h"># 今日の流れ</div>
         <div className="gd-mini__row"><span className="gd-mini__ring" />発表の比較</div>
         <div className="gd-mini__row gd-mini__row--hl"><span className="gd-mini__ring" />授業でも使えそう！</div>
-        <div className="gd-mini__row gd-mini__row--indent"><span className="gd-mini__chev">›</span>評価は？</div>
+        <div className="gd-mini__row gd-mini__row--indent"><IndentMark level={1} from="doc" />評価は？</div>
       </div>
     </div>
   </div>
@@ -246,39 +323,42 @@ const IllustMobileWrite: React.FC = () => (
 
 /* ───────── カードの中身 ───────── */
 
+const UNIFIED_BODY = 'チャットに書いても、ドキュメントに書いても、同じ投稿として両方に出ます。好きな方から書いてください。';
+
 const STEP_UNIFIED: GuideStep = {
-  title: 'チャットとドキュメントが、1つに',
-  body: 'チャットに書いても、ドキュメントに書いても、同じ投稿として両方に出ます。好きな方から書いてください。',
+  title: 'チャットとドキュメントが1つに',
+  body: UNIFIED_BODY,
   Illust: IllustUnified,
 };
 
 const STEP_REACTION: GuideStep = {
-  title: '絵文字で、気軽にリアクション',
+  title: '絵文字で気軽にリアクション',
   body: 'チャットで付けた反応は、ドキュメントでは行の色として届きます。どちらを見ていても、盛り上がりが分かります。',
   Illust: IllustReaction,
 };
 
 const PC_STEPS: GuideStep[] = [
-  STEP_UNIFIED,
+  // PC では、チャットの投稿からドキュメントの同じ投稿へ飛べることも伝える
+  { ...STEP_UNIFIED, body: `${UNIFIED_BODY}チャットの投稿から、ドキュメントの同じ投稿へも飛べます。` },
   {
     title: '仕切りを動かして、好きな比率に',
     body: '真ん中の仕切りをドラッグすると、チャットとドキュメントの広さを自由に変えられます。変わるのは自分の画面だけです。',
     Illust: IllustDivider,
   },
   {
-    title: 'みんなの使い方が、ちょっとだけ見える',
+    title: 'みんなの使い方がちょっとだけ見える',
     body: '右端の丸は、ほかの人の仕切りの位置です。オレンジほどチャットを広く、青ほどドキュメントを広く使っています。丸をクリックすると、自分の仕切りをその位置に合わせられます。',
     Illust: IllustOthers,
   },
   STEP_REACTION,
   {
-    title: 'ドキュメントを、その場で編集',
-    body: 'クリックすると、そのまま編集できます。確定すると、みんなに共有されます。左端の6点（⠿）をつかむと、行を並べ替えられます。',
+    title: 'ドキュメントをその場で編集',
+    body: '行をクリックするだけで、そのまま編集できます。確定してから、みんなに共有されます。行の先頭でスペースを押すと、› が付いて1段下がり、前の行への補足や返事になります。行にマウスを乗せて出るメニューでも、段や見出しを切り替えられます。左端の6点（⠿）をつかむと、行を並べ替えられます。',
     Illust: IllustEdit,
   },
   {
-    title: '目次とジャンプで、迷わない',
-    body: '目次やミニマップから、話題の場所へすぐ移動できます。チャットの投稿から、ドキュメントの同じ投稿へも飛べます。',
+    title: '目次・ミニマップで話題の場所を見つけよう',
+    body: '左の目次から、話題の場所へすぐ移動できます。目次を閉じると、細いミニマップになります。',
     Illust: IllustJump,
   },
 ];
@@ -292,7 +372,7 @@ const MOBILE_STEPS: GuideStep[] = [
     Illust: IllustMobileSwitch,
   },
   {
-    title: 'スマホでは、チャットから書き込み',
+    title: 'スマホではチャットから書き込み',
     body: 'スマホではドキュメントは見るだけです。チャットに書くと、ドキュメントにも載ります。',
     Illust: IllustMobileWrite,
   },

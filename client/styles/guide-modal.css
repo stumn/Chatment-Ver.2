@@ -393,6 +393,47 @@
 
 .gd-edit-row .gd-line { flex: 1; }
 
+/* インデントした行：実際の画面と同じく右にずらし、› を付ける */
+.gd-edit-row--indent { padding-left: 22px; }
+
+/* 行の先頭に記号（丸や ›）を置く行 */
+.gd-line--mark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* インデントの記号（› »）。色はどこで書いたか：オレンジ＝チャット、青＝ドキュメント */
+.gd-indent {
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: -1px;
+}
+
+.gd-indent--chat { color: var(--guide-chat); }
+.gd-indent--doc { color: var(--guide-doc); }
+
+/* キー操作のヒント */
+.gd-keys {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.8;
+}
+
+.gd-key {
+  display: inline-block;
+  font-family: var(--font-family);
+  font-size: 10px;
+  line-height: 1.4;
+  padding: 0 5px;
+  border: 1px solid var(--border-medium);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
 .gd-edit-row--lifted {
   transform: translateX(6px) rotate(-1deg);
 }
@@ -435,51 +476,176 @@
   background: var(--text-muted);
 }
 
-/* 6枚目：目次とミニマップ */
-.gd-toc {
-  width: 140px;
-  background: var(--bg-secondary);
+/* 5枚目の右側：行にマウスを乗せると出るメニュー（実物の .action-toolbar__btn に似せる） */
+.gd-hover {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.gd-hover__title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gd-tb {
+  display: flex;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.gd-tb__grip {
+  display: flex;
+  padding-right: 6px;
+  margin-right: 6px;
+  border-right: 1px solid var(--border-medium);
+}
+
+.gd-tb__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gd-tb__row {
+  display: flex;
+  gap: 2px;
+}
+
+.gd-tb__btn {
+  width: 24px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-radius: var(--radius-full);
+}
+
+.gd-tb__btn--sm { font-size: 10px; }
+
+/* › » は文字そのものが小さく見えるので、ほかより大きくする */
+.gd-tb__btn--chev,
+.gd-big-chev {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.gd-tb__btn.is-active {
+  background: var(--accent-primary);
+  color: white;
+  font-weight: bold;
+}
+
+.gd-hover__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gd-hover__list b {
+  display: inline-block;
+  min-width: 34px;
+  color: var(--text-primary);
+}
+
+.gd-w-280 { width: 280px; }
+
+/* 上端をそろえて横に並べる */
+.gd-row--top { align-items: flex-start; }
+
+/* 6枚目：目次とミニマップの見方（左：ミニマップの記号、右：その意味。行の高さをそろえて横に対応させる） */
+.gd-outline {
+  --gd-outline-row: 26px;
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+  align-self: center;
+}
+
+.gd-outline__map {
+  width: 48px;
+  padding: 6px 0;
+  background: var(--guide-doc-bg);
   border-radius: var(--radius-sm);
-  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.gd-outline__cell {
+  height: var(--gd-outline-row);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 10px;
+}
+
+.gd-outline__hash {
   font-size: 11px;
-  box-sizing: border-box;
-}
-
-.gd-toc__title {
   font-weight: 700;
-  color: var(--text-secondary);
+  line-height: 1;
+  color: var(--text-primary);
 }
 
-.gd-toc__item {
-  color: var(--text-secondary);
-  border-radius: 3px;
-  padding: 2px 4px;
+/* 右の線（実物のミニマップと同じく、反応がない行には出さない） */
+.gd-outline__line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
 }
 
-.gd-minimap {
-  width: 18px;
-  align-self: stretch;
-  background: var(--bg-secondary);
-  border-radius: 4px;
+.gd-outline__line.is-h1 { height: 3px; background: var(--text-primary); opacity: 0.5; }
+.gd-outline__line.is-pos { background: var(--reaction-pos); }
+.gd-outline__line.is-neg { background: var(--reaction-neg); }
+
+.gd-outline__rows {
+  width: 230px;
+  padding: 6px 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding-top: 12px;
+  gap: 6px;
 }
 
-.gd-minimap span {
+.gd-outline__row {
+  height: var(--gd-outline-row);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.gd-outline__row.is-pos { background: color-mix(in srgb, var(--reaction-pos) 30%, var(--bg-secondary)); }
+.gd-outline__row.is-neg { background: color-mix(in srgb, var(--reaction-neg) 30%, var(--bg-secondary)); }
+
+/* 行の先頭の丸：塗り＝チャットから、白抜き＝ドキュメントで */
+.gd-mark {
+  flex-shrink: 0;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--text-muted);
+  box-sizing: border-box;
 }
 
-.gd-minimap span.is-on {
-  background: var(--guide-accent);
+.gd-mark--chat { background: var(--guide-chat); }
+.gd-mark--doc {
+  background: var(--bg-elevated);
+  border: 2px solid var(--guide-doc);
 }
 
 /* スマホ用1枚目：チャット画面とドキュメント画面を切り替えて見る */
@@ -640,11 +806,6 @@
   border: 1.5px solid var(--accent-primary);
 }
 
-.gd-mini__chev {
-  color: var(--accent-primary);
-  font-weight: 700;
-}
-
 /* スマホ用：画面上の切り替えボタン */
 .gd-phone {
   width: 240px;
@@ -787,6 +948,9 @@
   transition: all var(--transition-fast);
   font-family: var(--font-family);
   box-shadow: var(--shadow-sm);
+  /* ヘッダーが狭いときに、文字が折り返したりボタンが縮んだりしないようにする */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .guide-toggle-btn:hover {

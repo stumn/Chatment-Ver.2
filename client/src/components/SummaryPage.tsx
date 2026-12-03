@@ -6,6 +6,7 @@ import { ShareTrendChart } from './summary/ShareTrendChart';
 import { PersonTimeline } from './summary/PersonTimeline';
 import { SnapshotPanel } from './summary/SnapshotPanel';
 import { GROUP_COLOR_BY_KEY, type SnapshotItem, type TimelineData } from './summary/common';
+import { setDocumentTitle } from '../utils/documentTitle';
 
 /**
  * ルームのサマリー画面（/?view=summary#<docId>）
@@ -98,6 +99,11 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   }, [docId, isAdmin]);
 
   useEffect(() => { void load(period); }, [load, period]);
+
+  // タブ名：「ルーム名 サマリー - Chatment」（ルーム名がまだ無いときは「サマリー - Chatment」）
+  useEffect(() => {
+    setDocumentTitle(data?.title ? `${data.title} サマリー` : 'サマリー');
+  }, [data?.title]);
 
   /** スナップショットを保存する（管理者だけ）。失敗したらエラーの文を返す */
   const saveSnapshot = useCallback(async (note: string): Promise<string | null> => {

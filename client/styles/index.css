@@ -308,9 +308,9 @@ body {
 }
 
 .app-header__user {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: 6px;
   font-size: var(--font-size-sm);
   color: var(--text-secondary);
   padding: var(--space-xs) var(--space-md);
@@ -323,12 +323,6 @@ body {
 
 .app-header__user-icon {
   font-size: var(--font-size-base);
-}
-
-.app-header__user {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .app-header__user .connection-status {
@@ -817,12 +811,6 @@ body {
   display: block;
 }
 
-/* ガイドトグルボタン等の崩れ防止 */
-.guide-toggle-btn {
-  white-space: nowrap !important;
-  flex-shrink: 0 !important;
-}
-
 .app-header__meta-actions .guide-toggle-btn {
   font-size: var(--font-size-xs) !important;
   padding: 5px 12px;
@@ -891,10 +879,6 @@ body {
   --accent-secondary-hover: #fafaf9;
   --split-chat: #e8793a;
   --split-doc: #3b82f6;
-  --minimap-row-pitch: 6px;
-  --minimap-marker-size: 5px;
-  --minimap-line-width: 2px;
-  --minimap-heading-line-width: 3px;
   --color-danger: #ff6b6b;
   --reaction-pos: #34d399;
   --reaction-neg: #f87171;
@@ -940,14 +924,6 @@ body {
 
 [data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.25);
-}
-
-/* ─── Headings (H1) Styles ─── */
-.doc-block--h1 .doc-block__content {
-  font-size: 1.45rem !important;
-  font-weight: 800 !important;
-  line-height: 1.35 !important;
-  color: var(--text-primary);
 }
 
 

@@ -197,6 +197,9 @@
   padding-top: 0;
 }
 .doc-block--h1 .doc-block__content {
+  font-size: 1.45rem !important;
+  font-weight: 800 !important;
+  line-height: 1.35 !important;
   color: var(--text-primary) !important;
   opacity: 1 !important;
 }
@@ -418,9 +421,6 @@
   transition: background var(--transition-fast);
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-.doc-block__content {
   cursor: text;
 }
 
@@ -782,7 +782,8 @@
 
 .outline-sidebar__minimap-marker {
   position: absolute;
-  left: 8px;
+  /* 線との間隔を詰めるため、以前（8px）より4px右に置く */
+  left: 12px;
   width: var(--minimap-marker-size);
   height: var(--minimap-marker-size);
   border-radius: 50%;
@@ -818,8 +819,10 @@
 
 .outline-sidebar__minimap-line {
   position: absolute;
-  right: 6px;
-  width: calc(50% - 4px);
+  /* 長さは以前（50% - 4px）の 2/3。左のアイコンとの間隔を半分にするため、
+     右端を以前（6px）より4px内側に置く（アイコン側も4px寄せている） */
+  right: 10px;
+  width: calc((50% - 4px) * 2 / 3);
   height: var(--minimap-line-width);
   background: transparent;
   transform-origin: right center;
@@ -834,8 +837,6 @@
 }
 
 .outline-sidebar__minimap-line.is-h1 {
-  right: 6px;
-  width: calc(50% - 4px);
   height: var(--minimap-heading-line-width);
   background: var(--text-primary);
   z-index: 0;
