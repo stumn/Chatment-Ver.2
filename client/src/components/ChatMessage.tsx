@@ -14,6 +14,7 @@ import {
 import { useRoom } from '../contexts/RoomContext';
 import { blockDomId } from '../utils/blockDom';
 import { samePropsExcept } from '../utils/memoCompare';
+import { formatTime } from '../utils/formatTime';
 
 interface ChatMessageProps {
   nodeWithIndex: StreamNodeWithIndex;
@@ -47,11 +48,6 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   const { R } = useRoom();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const addButtonRef = useRef<HTMLButtonElement>(null);
-
-  const formatTime = (ts: number) => {
-    const d = new Date(ts);
-    return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-  };
 
   const myReaction = (node.reactions && node.reactions[userId]) || '';
 
