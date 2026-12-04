@@ -180,6 +180,59 @@ test('更新はほかの参加者に届き、閉じたルームでは捨てら�
   b.c.disconnect();
 });
 
+test('send-update：バイナリ以外は捨て、サーバーは止まらない', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  const b = await joined(room.docId);
+  let relayed = 0;
+  b.c.on('receive-update', () => { relayed += 1; });
+
+  const started = Date.now();
+  a.c.emit('send-update', { docId: room.docId, update: { length: 1e8 } });
+  a.c.emit('send-update', { docId: room.docId, update: 'abc' });
+  a.c.emit('send-update', { docId: room.docId, update: [1, 2, 3] });
+  // その後の正しい更新は、すぐに届く
+  a.doc.getMovableList('stream').get(0).get('content').insert(0, 'ok');
+  a.doc.commit();
+  const received = once(b.c, 'receive-update');
+  a.c.emit('send-update', { docId: room.docId, update: a.doc.export({ mode: 'update' }) });
+  b.doc.import(new Uint8Array(await received));
+  assert.ok(Date.now() - started < 1000, 'サーバーが止まっていない');
+  assert.equal(b.doc.getMovableList('stream').get(0).get('content').toString(), 'ok');
+  await wait(50);
+  assert.equal(relayed, 1, 'バイナリ以外は他の人に配られない');
+  a.c.disconnect();
+  b.c.disconnect();
+});
+
+test('join-doc：参加者の記録に失敗しても、文書は届き、読み込み失敗とは扱わない', async () => {
+  const room = await createRoom();
+  const c = client();
+  await once(c, 'connect');
+  const ack = once(c, 'login-ack');
+  c.emit('login', { userName: 'はなこ' });
+  await ack;
+
+  const original = srv.models.RoomMember.updateOne;
+  srv.models.RoomMember.updateOne = async () => { throw new Error('database is down'); };
+  try {
+    let syncError = null;
+    c.on('sync-error', (e) => { syncError = e; });
+    const snap = once(c, 'sync-snapshot');
+    const count = once(c, 'user-count');
+    c.emit('join-doc', { docId: room.docId });
+    await snap;
+    assert.equal(await count, 1, '人数の知らせも届く');
+    await wait(50);
+    assert.equal(syncError, null, '入り直しの原因になる sync-error は送らない');
+    const logged = srv.models.SystemLog.docs.some((l) => String(l.details?.message).includes('Error recording room member'));
+    assert.ok(logged, '失敗はログに残す');
+  } finally {
+    srv.models.RoomMember.updateOne = original;
+    c.disconnect();
+  }
+});
+
 test('user-action：正しいものだけ保存し、名前などはソケットの情報を使う', async () => {
   const room = await createRoom();
   const { c } = await joined(room.docId);

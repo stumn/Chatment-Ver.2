@@ -424,7 +424,22 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
   );
 };
 
+/**
+ * 描画を減らすため、変わったときだけ描き直す props を絞っている。
+ * ここに書いていない props は、変わっても古い値のまま使われてしまうので、
+ * 新しい props を足したときは必ずここにも足すこと。
+ * （以前は書き手の名前・関数などが抜けており、ハンドルネームを変えても古い名前で記録されていた）
+ */
 export const DocBlock = React.memo(DocBlockComponent, (prevProps, nextProps) => {
+  if (prevProps.doc !== nextProps.doc) return false;
+  if (!isSameAuthorInfo(prevProps.currentAuthorInfo, nextProps.currentAuthorInfo)) return false;
+  if (prevProps.isFirstInDoc !== nextProps.isFirstInDoc) return false;
+  if (prevProps.isLastInDoc !== nextProps.isLastInDoc) return false;
+  if (prevProps.onAfterEdit !== nextProps.onAfterEdit) return false;
+  if (prevProps.onJumpToNode !== nextProps.onJumpToNode) return false;
+  if (prevProps.onGripHover !== nextProps.onGripHover) return false;
+  if (prevProps.onDragEnd !== nextProps.onDragEnd) return false;
+  // onDragStart は行の位置（index）ごとに作り直されるが、中身は index だけで決まるので比べない
   if (prevProps.dropIndicator !== nextProps.dropIndicator) return false;
   if (prevProps.isDragging !== nextProps.isDragging) return false;
   if (prevProps.isCautiousMode !== nextProps.isCautiousMode) return false;
@@ -445,3 +460,7 @@ export const DocBlock = React.memo(DocBlockComponent, (prevProps, nextProps) => 
 
   return true;
 });
+
+function isSameAuthorInfo(a: AuthorInfo, b: AuthorInfo): boolean {
+  return a === b || (a.displayName === b.displayName && a.realName === b.realName && a.userId === b.userId);
+}

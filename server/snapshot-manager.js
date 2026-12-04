@@ -1,11 +1,14 @@
 const { LoroDoc, LoroMap, LoroText } = require('loro-crdt');
 const { DocumentSnapshot } = require('./db');
+const { toUpdateBytes } = require('./lib/sanitize');
 
 // データベースへの保存は「最後の更新から最大でこの時間後」にまとめて行う
 const SAVE_INTERVAL_MS = 1000;
 // 誰も使っていない文書を、この時間が過ぎたらメモリから外す
 const IDLE_UNLOAD_MS = 10 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL_MS = 60 * 1000;
+// 保存に失敗したときは、間隔を倍々に空けながら（最大でこの時間）やり直す
+const SAVE_RETRY_MAX_MS = 60 * 1000;
 
 // docId -> LoroDoc（読み込み済みの文書）
 const docCache = new Map();
@@ -128,7 +131,7 @@ async function getSnapshot(docId, options) {
 function getSaveState(docId) {
   let state = saveStates.get(docId);
   if (!state) {
-    state = { timer: null, chain: Promise.resolve(), dirty: false, doc: null };
+    state = { timer: null, chain: Promise.resolve(), dirty: false, doc: null, failures: 0 };
     saveStates.set(docId, state);
   }
   return state;
@@ -146,6 +149,10 @@ async function writeSnapshot(docId, doc) {
 /**
  * 保存を今すぐ行う（予約があれば取り消して前倒しする）。
  * 保存は1つの列に並べて順番に行うので、古い内容が新しい内容を上書きすることはない。
+ *
+ * 保存に失敗したときは「未保存」の印を戻し、少し待ってからやり直す。
+ * （以前は失敗しても印を消したままにしていたため、その後に編集がなければ二度と保存されず、
+ *   サーバーの再起動やメモリからの取り外しで、その分の内容が失われていた）
  */
 function flushSave(docId) {
   const state = saveStates.get(docId);
@@ -160,10 +167,28 @@ function flushSave(docId) {
 
   state.chain = state.chain
     .then(() => writeSnapshot(docId, doc))
+    .then(() => {
+      state.failures = 0;
+    })
     .catch((err) => {
-      console.error(`[Snapshot] Failed to save snapshot for "${docId}":`, err.message);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error(`[Snapshot] Failed to save snapshot for "${docId}":`, errMsg);
+      state.failures += 1;
+      state.dirty = true;
+      scheduleRetry(docId, state);
     });
   return state.chain;
+}
+
+/** 保存に失敗した文書のやり直しを予約する（すでに次の保存が予約されていればそれに任せる） */
+function scheduleRetry(docId, state) {
+  if (state.timer) return;
+  const delay = Math.min(SAVE_INTERVAL_MS * 2 ** (state.failures - 1), SAVE_RETRY_MAX_MS);
+  console.warn(`[Snapshot] Retrying save for "${docId}" in ${delay}ms (attempt ${state.failures + 1})`);
+  state.timer = setTimeout(() => {
+    state.timer = null;
+    flushSave(docId);
+  }, delay);
 }
 
 /**
@@ -181,9 +206,14 @@ function scheduleSave(docId, doc) {
   }, SAVE_INTERVAL_MS);
 }
 
-/** 予約中・保存中のものをすべて保存し終えるまで待つ（サーバー終了時に使う） */
+/**
+ * 予約中・保存中のものをすべて保存し終えるまで待つ（サーバー終了時に使う）。
+ * 保存できなかった文書の docId の一覧を返す（すべて保存できたら空の配列）。
+ */
 async function flushAllSaves() {
-  await Promise.all([...saveStates.keys()].map((docId) => flushSave(docId)));
+  const docIds = [...saveStates.keys()];
+  await Promise.all(docIds.map((docId) => flushSave(docId)));
+  return docIds.filter((docId) => saveStates.get(docId)?.dirty);
 }
 
 /**
@@ -193,10 +223,14 @@ async function flushAllSaves() {
  * 文書が大きくなるとサーバー全体が固まる原因になっていた。
  */
 async function applyUpdate(docId, updateBinary) {
+  // 呼び出し元でも確認しているが、どこから呼ばれても安全なよう、ここでもバイナリだけを受け付ける
+  const bytes = toUpdateBytes(updateBinary);
+  if (!bytes) throw new TypeError('update must be non-empty binary data');
+
   const doc = await getOrCreateDoc(docId);
 
   try {
-    doc.import(new Uint8Array(updateBinary));
+    doc.import(bytes);
   } catch (err) {
     // Loro WASM が投げるエラーは標準の Error オブジェクトではない場合があるため
     // err.message ではなく String(err) で内容を必ず出力する

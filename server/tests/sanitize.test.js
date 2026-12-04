@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { LIMITS, limitState, sanitizeUserAction } = require('../lib/sanitize');
+const { LIMITS, limitState, sanitizeUserAction, toUpdateBytes } = require('../lib/sanitize');
 
 test('sanitizeUserAction: 正しい内容はそのまま通す', () => {
   const payload = {
@@ -53,4 +53,14 @@ test('limitState: 上限以内はそのまま、超えたら印つきの値に�
   const circular = {};
   circular.self = circular;
   assert.deepEqual(limitState(circular), { invalid: true });
+});
+
+test('toUpdateBytes：空でないバイナリだけを受け付ける', () => {
+  for (const bad of [null, undefined, 'abc', 123, [1, 2, 3], {}, { length: 1e8 }, new Uint8Array(0), new ArrayBuffer(0)]) {
+    assert.equal(toUpdateBytes(bad), null);
+  }
+  const bytes = new Uint8Array([1, 2]);
+  assert.equal(toUpdateBytes(bytes), bytes);
+  assert.ok(toUpdateBytes(Buffer.from([1])) instanceof Uint8Array);
+  assert.deepEqual([...toUpdateBytes(new Uint8Array([3]).buffer)], [3]);
 });

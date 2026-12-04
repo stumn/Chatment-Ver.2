@@ -7,6 +7,7 @@ import { useSyncedSplitView } from './hooks/useSyncedSplitView';
 import { useAuthSession } from './hooks/useAuthSession';
 import { usePersistentFlag } from './hooks/usePersistentFlag';
 import { useDragDrop } from './hooks/useDragDrop';
+import { useStableCallback } from './hooks/useStableCallback';
 import { UserSetup } from './components/UserSetup';
 import { SplitView } from './components/SplitView';
 import { DocPanel } from './components/DocPanel';
@@ -171,7 +172,10 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     }
   }, [currentAuthorInfo, isReady]);
 
-  const handleJumpToNode = useCallback((index: number, targetPanel: 'doc' | 'chat', source?: string) => {
+  // 目次・行の丸・チャットなど、描画を絞った部品から呼ばれるので、いつも同じ関数を渡しつつ
+  // 呼ばれたときは最新の仕切りの位置・行の並びを使う。
+  // （以前は部品が古い関数を持ち続け、仕切りを動かしたあとの目次ジャンプで仕切りが動かなかった）
+  const handleJumpToNode = useStableCallback((index: number, targetPanel: 'doc' | 'chat', source?: string) => {
     let targetBlockId = '';
     const nodeObj = nodes.find(n => n.index === index);
     if (nodeObj) {
@@ -233,7 +237,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
         }
       }
     }, delay);
-  }, [ratio, setRatioWithCause, nodes]);
+  });
 
   const handleAfterEdit = useCallback(() => {
     triggerSave();
@@ -840,7 +844,14 @@ const isAdminHash = (hash: string) => hash === '#admin' || hash === '#/admin';
 const docIdFromHash = (hash: string) => hash.replace(/^#\/?/, '').split('?')[0];
 
 export const App: React.FC = () => {
-  const [isAdminPanel, setIsAdminPanel] = useState(() => isAdminHash(window.location.hash));
+  // URL のハッシュ（#<docId>・#admin）。変わったら入り直すので、状態として持つ。
+  // （以前は管理画面かどうかしか見ておらず、同じタブで別のルームの URL に変えても
+  //   画面は前のルームのままで、投稿も前のルームに送られていた）
+  const [hash, setHash] = useState(() => window.location.hash);
+  const isAdminPanel = isAdminHash(hash);
+  const hashDocId = docIdFromHash(hash);
+  // 最後に始めた確認の番号。ルームを素早く切り替えたとき、古い確認の結果で上書きしない
+  const verifySeqRef = useRef(0);
 
   const [roomState, setRoomState] = useState<RoomState>({
     ...roomErrorState(''),
@@ -849,10 +860,14 @@ export const App: React.FC = () => {
   });
 
   const verifyRoom = useCallback(async (targetDocId: string) => {
+    const seq = ++verifySeqRef.current;
+    const isLatest = () => seq === verifySeqRef.current;
     try {
-      setRoomState(prev => ({ ...prev, loading: true, error: null }));
+      // 確認が終わるまで前のルームは閉じておく（前のルームへ書き込まないように）
+      setRoomState(prev => ({ ...prev, loading: true, error: null, verifiedDocId: null }));
 
-      const res = await fetch(`/api/rooms/${targetDocId}`);
+      const res = await fetch(`/api/rooms/${encodeURIComponent(targetDocId)}`);
+      if (!isLatest()) return;
       if (!res.ok) {
         if (res.status === 404) {
           throw new Error('指定されたルームが存在しないか、アクセスできません。');
@@ -860,6 +875,7 @@ export const App: React.FC = () => {
         throw new Error('ルームの接続確認に失敗しました。');
       }
       const room = await res.json();
+      if (!isLatest()) return;
 
       const isAdminParam = new URLSearchParams(window.location.search).get('admin') === 'true';
 
@@ -879,12 +895,13 @@ export const App: React.FC = () => {
         status: room.status === 'closed' || room.status === 'hidden' ? room.status : 'open',
       });
     } catch (err) {
+      if (!isLatest()) return;
       setRoomState(roomErrorState((err instanceof Error && err.message) || 'エラーが発生しました。'));
     }
   }, []);
 
   useEffect(() => {
-    const handleHash = () => setIsAdminPanel(isAdminHash(window.location.hash));
+    const handleHash = () => setHash(window.location.hash);
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
   }, []);
@@ -905,23 +922,22 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (isAdminPanel || isSummaryView) return;
-    const hash = docIdFromHash(window.location.hash);
-    if (!hash) {
+    if (!hashDocId) {
       // ハッシュが空＝ルームIDなし → エラー
+      verifySeqRef.current++; // 確認中のものがあれば、その結果は使わない
       setRoomState(roomErrorState('ルームURLが指定されていません。管理者からルームのURLを受け取ってください。'));
       return;
     }
-    verifyRoom(hash);
-  }, [isAdminPanel, isSummaryView, verifyRoom, window.location.hash, window.location.search]);
+    verifyRoom(hashDocId);
+  }, [isAdminPanel, isSummaryView, verifyRoom, hashDocId]);
 
   if (isAdminPanel) {
     return <AdminPanel />;
   }
 
   if (isSummaryView) {
-    const summaryDocId = docIdFromHash(window.location.hash);
     const isAdminParam = new URLSearchParams(window.location.search).get('admin') === 'true';
-    return <SummaryPage key={summaryDocId} docId={summaryDocId} isAdmin={isAdminParam} />;
+    return <SummaryPage key={hashDocId} docId={hashDocId} isAdmin={isAdminParam} />;
   }
 
   if (roomState.loading) {
@@ -945,7 +961,8 @@ export const App: React.FC = () => {
 
   if (roomState.verifiedDocId) {
     return (
-      <CautiousConfirmProvider>
+      // ルームが変わったら、接続や文書・入力中の内容をすべて作り直す
+      <CautiousConfirmProvider key={roomState.verifiedDocId}>
         <RoomProvider expectedParticipants={roomState.expectedParticipants}>
           <ChatWorkspace
             docId={roomState.verifiedDocId}
