@@ -155,7 +155,11 @@ function printSummary(result) {
   if (result.browser) {
     const w = result.browser;
     console.log('\n■ ブラウザ（入室して入力し続けた1人）');
-    console.log(`  文字を入れてから描画まで: 中央 ${w.keyToFrameMs.p50}ms / 95% ${w.keyToFrameMs.p95}ms / 最大 ${w.keyToFrameMs.max}ms（${w.keyToFrameMs.count}回）`);
+    if (w.keyToFrameMs.count > 0) {
+      console.log(`  文字を入れてから描画まで: 中央 ${w.keyToFrameMs.p50}ms / 95% ${w.keyToFrameMs.p95}ms / 最大 ${w.keyToFrameMs.max}ms（${w.keyToFrameMs.count}回）`);
+    } else {
+      console.log('  文字を入れてから描画まで: 測れず（画面が重く、入力欄のクリックが時間内に通らなかった）');
+    }
     console.log(`  長い処理（50ms以上）: ${w.longTasks.count}回・合計 ${w.longTasks.totalMs}ms・最大 ${w.longTasks.max ?? 0}ms`);
     console.log(`  描画: ${w.fps}回/秒、100ms以上止まった回数 ${w.stallsOver100ms}${w.failedRounds ? `（操作に失敗 ${w.failedRounds}回）` : ''}`);
     if (w.pageErrors.length) console.log(`  ページのエラー: ${w.pageErrors.join(' / ')}`);
