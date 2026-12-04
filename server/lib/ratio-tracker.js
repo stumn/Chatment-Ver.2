@@ -7,7 +7,11 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 /**
  * 参加者ごとの仕切りの位置（ratio）をメモリに覚えておく。
- * 丸の共有（ratioChange の配信）とスナップショットで使う。
+ * 丸の共有（ratioChange / ratioDelta の配信）とスナップショットで使う。
+ *
+ * 配信は差分で行う。前回の配信から変わった人（位置が動いた人・いなくなった人）を
+ * ルームごとに覚えておき、takeChanges で取り出す。全員の一覧（ratios）を送るのは
+ * 入室したときなど、ブラウザが一覧を持っていないときだけにする。
  *
  * 以前は socketId だけで引ける形だったため、1つのルームを数えるたびに
  * 全ルームの全員を走査していた。ルームごとの一覧も持ち、そのルームの人だけを見る。
@@ -18,23 +22,34 @@ class RatioTracker {
     this.entries = new Map();
     /** docId -> Set<socketId> */
     this.byDoc = new Map();
+    /** docId -> Map<socketId, ratio | null>（前回の配信からの変化。null はいなくなった人） */
+    this.changes = new Map();
   }
 
-  /** 位置を記録する。切断の猶予中だった場合は、集計から外す予定を取り消す */
+  /**
+   * 位置を記録する。切断の猶予中だった場合は、集計から外す予定を取り消す。
+   * 別のルームから移ってきた場合は、前のルームの docId を返す（前のルームにも配信が要る）。
+   */
   set(socketId, docId, ratio) {
     const existing = this.entries.get(socketId);
     if (existing) {
       this.cancelRemoval(socketId);
+      const prevDocId = existing.docId;
+      const changed = existing.ratio !== ratio || prevDocId !== docId;
       existing.ratio = ratio;
-      if (existing.docId !== docId) {
-        this.unindex(socketId, existing.docId);
+      if (prevDocId !== docId) {
+        this.unindex(socketId, prevDocId);
+        this.recordChange(prevDocId, socketId, null);
         existing.docId = docId;
         this.index(socketId, docId);
       }
-      return;
+      if (changed) this.recordChange(docId, socketId, ratio);
+      return prevDocId !== docId ? prevDocId : null;
     }
     this.entries.set(socketId, { ratio, docId, disconnectTimer: null });
     this.index(socketId, docId);
+    this.recordChange(docId, socketId, ratio);
+    return null;
   }
 
   has(socketId) {
@@ -48,6 +63,7 @@ class RatioTracker {
     if (entry.disconnectTimer) clearTimeout(entry.disconnectTimer);
     this.entries.delete(socketId);
     this.unindex(socketId, entry.docId);
+    this.recordChange(entry.docId, socketId, null);
     return entry.docId;
   }
 
@@ -84,6 +100,23 @@ class RatioTracker {
   }
 
   /**
+   * 前回取り出してからの変化を取り出す（取り出した分は消える）。変化がなければ null。
+   * set: { socketId: ratio }（動いた人・新しく来た人）、removed: [socketId]（いなくなった人）
+   */
+  takeChanges(docId) {
+    const pending = this.changes.get(docId);
+    if (!pending) return null;
+    this.changes.delete(docId);
+    const set = {};
+    const removed = [];
+    for (const [socketId, ratio] of pending) {
+      if (ratio === null) removed.push(socketId);
+      else set[socketId] = ratio;
+    }
+    return { set, removed };
+  }
+
+  /**
    * 今の分布（スナップショット用）。丸の共有と同じ人たち（PC表示の人）を数える。
    * bands: 20の帯ごとの人数、groups: 5グループごとの人数
    */
@@ -101,6 +134,16 @@ class RatioTracker {
   /** 位置の記録があるルームの一覧 */
   docIds() {
     return [...this.byDoc.keys()];
+  }
+
+  recordChange(docId, socketId, ratio) {
+    if (!docId) return;
+    let pending = this.changes.get(docId);
+    if (!pending) {
+      pending = new Map();
+      this.changes.set(docId, pending);
+    }
+    pending.set(socketId, ratio);
   }
 
   index(socketId, docId) {

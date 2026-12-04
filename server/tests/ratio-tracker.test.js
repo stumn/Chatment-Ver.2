@@ -55,3 +55,58 @@ test('切断の猶予：時間が来たら消えて通知、途中で戻れば�
   assert.equal(t.has('s1'), false);
   assert.equal(t.has('s2'), true);
 });
+
+test('差分：前回取り出してからの変化だけを返し、取り出すと消える', () => {
+  const t = new RatioTracker();
+  assert.equal(t.takeChanges('A'), null);
+  t.set('s1', 'A', 0.2);
+  t.set('s2', 'A', 0.8);
+  t.set('s1', 'A', 0.3); // 同じ人が続けて動いたら、最後の位置だけ
+  assert.deepEqual(t.takeChanges('A'), { set: { s1: 0.3, s2: 0.8 }, removed: [] });
+  assert.equal(t.takeChanges('A'), null);
+
+  t.set('s2', 'A', 0.8); // 位置が変わっていなければ送らない
+  assert.equal(t.takeChanges('A'), null);
+
+  t.delete('s1');
+  assert.deepEqual(t.takeChanges('A'), { set: {}, removed: ['s1'] });
+});
+
+test('差分：いなくなってから同じ配信の間に戻ってきたら、最後の位置だけを送る', () => {
+  const t = new RatioTracker();
+  t.set('s1', 'A', 0.2);
+  t.takeChanges('A');
+  t.delete('s1');
+  t.set('s1', 'A', 0.6);
+  assert.deepEqual(t.takeChanges('A'), { set: { s1: 0.6 }, removed: [] });
+});
+
+test('差分：別のルームへ移ったら、前のルームには「いなくなった」を送り、前の docId を返す', () => {
+  const t = new RatioTracker();
+  assert.equal(t.set('s1', 'A', 0.3), null);
+  t.takeChanges('A');
+  assert.equal(t.set('s1', 'B', 0.4), 'A');
+  assert.deepEqual(t.takeChanges('A'), { set: {}, removed: ['s1'] });
+  assert.deepEqual(t.takeChanges('B'), { set: { s1: 0.4 }, removed: [] });
+});
+
+test('差分：一覧に差分を重ねると、今の全員の位置と一致する', () => {
+  const t = new RatioTracker();
+  const view = new Map();
+  const applyDelta = (d) => {
+    if (!d) return;
+    d.removed.forEach((id) => view.delete(id));
+    Object.entries(d.set).forEach(([id, r]) => view.set(id, r));
+  };
+  let seed = 1;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let step = 0; step < 2000; step++) {
+    const id = `s${Math.floor(rand() * 20)}`;
+    if (rand() < 0.15) t.delete(id);
+    else t.set(id, 'A', Math.round(rand() * 100) / 100);
+    if (rand() < 0.3) applyDelta(t.takeChanges('A'));
+  }
+  applyDelta(t.takeChanges('A'));
+  const expected = Object.fromEntries(t.ratios('A').map((r) => [r.id, r.ratio]));
+  assert.deepEqual(Object.fromEntries(view), expected);
+});
