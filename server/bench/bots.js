@@ -5,9 +5,13 @@
  * 仕切りのドラッグ・チャットの投稿・リアクション・文書の編集を、ばらばらの間隔で行う。
  * 文書の変更は、画面側の schema.ts の関数をそのまま使って作る。
  *
- * 受け取った更新はためておき、自分が操作する直前にまとめて取り込む。
- * （本物の画面は常に最新の文書に対して操作する。取り込まずに古い文書に対して操作し続けると、
- *   すべての変更が「同時に起きた変更」になり、サーバーで合わせる手間が実際より大きく膨らむ）
+ * 文書は、このプロセスの偽の参加者全員で1つを共有する。
+ * - ほかの人の変更はためておき、誰かが操作する直前にまとめて取り込む。
+ *   （本物の画面は常に最新の文書に対して操作する。取り込まずに古い文書に対して操作し続けると、
+ *     すべての変更が「同時に起きた変更」になり、サーバーで合わせる手間が実際より大きく膨らむ）
+ * - 操作するときは、その人の peer ID に切り替えてから変更する。サーバーから見ると、
+ *   一人ひとりが自分の画面で変更したのと同じ形になる。
+ *   （一人ひとりが文書を持つと、200人がそれぞれ全員の変更を取り込むことになり、偽の参加者の側が詰まる）
  */
 const { io } = require('socket.io-client');
 const { LoroDoc } = require('loro-crdt');
@@ -53,6 +57,9 @@ resetStats();
 const inc = (obj, key, n = 1) => { obj[key] = (obj[key] || 0) + n; };
 const sizeOf = (args) => args.reduce((sum, a) => sum + (a instanceof Uint8Array || Buffer.isBuffer(a) ? a.byteLength : Buffer.byteLength(JSON.stringify(a ?? null))), 0);
 
+/** このプロセスの偽の参加者が共有する文書 */
+const shared = { doc: null, inbox: [], current: null, listener: null };
+
 const bots = [];
 const timers = new Set();
 let stopped = false;
@@ -67,6 +74,8 @@ class Bot {
     this.docId = docId;
     this.profile = profile;
     this.disable = new Set(disable);
+    // プロセスをまたいでも重ならない peer ID（offset ごとに分けている）
+    this.peerId = BigInt(1_000_000 + i);
     this.author = { displayName: `参加者${i}`, realName: `bot${i}`, userId: `bot-${i}` };
     this.ratio = Math.random();
     this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false });
@@ -74,8 +83,6 @@ class Bot {
       inc(stats.receivedCount, event);
       inc(stats.receivedBytes, event, sizeOf(args));
     });
-    this.inbox = [];
-    this.socket.on('receive-update', (update) => this.inbox.push(new Uint8Array(update)));
     this.socket.on('sync-error', (e) => inc(stats.errors, `sync-error:${e?.code}`));
     this.socket.on('room-error', (e) => inc(stats.errors, `room-error:${e?.code}`));
     this.socket.on('connect_error', () => inc(stats.errors, 'connect_error'));
@@ -86,18 +93,27 @@ class Bot {
     this.socket.emit(event, ...args);
   }
 
+  get doc() {
+    return shared.doc;
+  }
+
   /** ためておいた、ほかの人の変更を取り込む */
   catchUp() {
-    if (this.inbox.length === 0) return;
-    this.doc.importBatch(this.inbox);
-    this.inbox = [];
+    if (shared.inbox.length === 0) return;
+    shared.doc.importBatch(shared.inbox);
+    shared.inbox = [];
   }
 
   /** 画面の schema.ts の関数で文書を変える（操作ログも画面と同じものを送る） */
   withSchema(fn) {
     this.catchUp();
+    shared.doc.setPeerId(this.peerId);
+    shared.current = this;
     schema.setUserActionSender((payload) => this.emit('user-action', payload));
-    try { fn(); } finally { schema.setUserActionSender(null); }
+    try { fn(); } finally {
+      schema.setUserActionSender(null);
+      shared.current = null;
+    }
   }
 
   async join() {
@@ -107,10 +123,20 @@ class Bot {
     this.emit('login', { userName: this.author.displayName, attribute: '学部生', ageGroup: '20s' });
     const snap = once(this.socket, 'sync-snapshot');
     this.emit('join-doc', { docId: this.docId });
-    this.doc = new LoroDoc();
-    this.doc.import(new Uint8Array(await snap));
+    const snapshot = new Uint8Array(await snap);
+    if (!shared.doc) {
+      // 最初に入室した人の文書を、このプロセスで共有する。変更は、そのとき操作している人の接続で送る
+      shared.doc = new LoroDoc();
+      shared.doc.import(snapshot);
+      shared.doc.subscribeLocalUpdates((update) => shared.current?.emit('send-update', { docId: this.docId, update }));
+      // ほかの人の変更は、この人の接続で受け取ったものを取り込む（同じプロセスの人の変更は、すでに文書にある）
+      shared.listener = this;
+      this.socket.on('receive-update', (update) => shared.inbox.push(new Uint8Array(update)));
+    } else {
+      // 入室までのあいだに入った変更も取り込む（すでにあるものは重ねて取り込んでも変わらない）
+      shared.inbox.push(snapshot);
+    }
     await ack;
-    this.doc.subscribeLocalUpdates((update) => this.emit('send-update', { docId: this.docId, update }));
     this.emit('ratioChange', this.ratio);
   }
 
@@ -145,11 +171,24 @@ class Bot {
     later(() => this.chat(), nextDelay(PROFILES[this.profile].chatEvery));
   }
 
+  /**
+   * 条件に合う行を、ランダムに1つ選ぶ（{ index, map }）。
+   * 全部の行を読む getAllNodes は、行が多いと偽の参加者の側が重くなるので使わない。
+   */
+  pickBlock(match) {
+    const stream = this.doc.getMovableList('stream');
+    for (let tries = 0; tries < 10 && stream.length > 0; tries++) {
+      const index = Math.floor(Math.random() * stream.length);
+      const map = stream.get(index);
+      if (map && match(map)) return { index, map };
+    }
+    return null;
+  }
+
   react() {
     this.catchUp();
-    const nodes = schema.getAllNodes(this.doc).filter((n) => n.node.content.trim());
-    if (nodes.length > 0) {
-      const target = pick(nodes);
+    const target = this.pickBlock((m) => String(m.get('content') ?? '').trim().length > 0);
+    if (target) {
       this.withSchema(() => schema.toggleEmojiReaction(this.doc, target.index, this.author.userId, pick(EMOJIS)));
     }
     later(() => this.react(), nextDelay(PROFILES[this.profile].reactionEvery));
@@ -158,21 +197,26 @@ class Bot {
   /** 文書の行を5〜15秒かけて編集する（編集中の知らせ → 入力欄を離れたときに保存） */
   edit() {
     this.catchUp();
-    const docNodes = schema.getAllNodes(this.doc).filter((n) => n.node.type === 'doc');
-    const target = docNodes.length > 0 ? pick(docNodes) : null;
+    const target = this.pickBlock((m) => m.get('type') === 'doc');
     if (target) {
-      const blockId = target.node.blockId;
+      const blockId = target.map.get('blockId');
       const base = schema.captureEditBase(this.doc, target.index);
       this.socket.emit('edit-begin', { blockId }, () => {});
       inc(stats.sent, 'edit-begin');
       later(() => this.emit('edit-active', { blockId }), 3000);
       later(() => {
-        // 編集のあいだに、ほかの人の変更で行の位置が変わっていることがあるので、取り込んでから探し直す
+        // 編集のあいだに、ほかの人の変更で行の位置が変わっていることがあるので、取り込んでから確かめる
         this.catchUp();
-        const current = schema.getAllNodes(this.doc).find((n) => n.node.blockId === blockId);
-        if (current) {
-          const text = current.node.content + (current.node.content ? ' ' : '') + pick(PHRASES);
-          this.withSchema(() => schema.updateDocContent(this.doc, current.index, text, this.author, base));
+        const stream = this.doc.getMovableList('stream');
+        let index = target.index;
+        if (stream.get(index)?.get('blockId') !== blockId) {
+          index = -1;
+          for (let i = 0; i < stream.length; i++) if (stream.get(i).get('blockId') === blockId) { index = i; break; }
+        }
+        if (index >= 0) {
+          const current = String(stream.get(index).get('content') ?? '');
+          const text = current + (current ? ' ' : '') + pick(PHRASES);
+          this.withSchema(() => schema.updateDocContent(this.doc, index, text, this.author, base));
         }
         this.emit('edit-end', { blockId });
       }, 5000 + Math.random() * 10000);
@@ -181,11 +225,11 @@ class Bot {
   }
 }
 
-async function startBots({ url, docId, users, profile, rampMs, disable }) {
+async function startBots({ url, docId, users, profile, rampMs, disable, offset = 0 }) {
   const gap = rampMs / users;
   const joins = [];
   for (let i = 0; i < users; i++) {
-    const bot = new Bot(i, { url, docId, profile, disable });
+    const bot = new Bot(offset + i, { url, docId, profile, disable });
     bots.push(bot);
     joins.push(bot.join().then(() => bot.start()).catch((err) => inc(stats.errors, `join:${err.message}`)));
     await new Promise((r) => setTimeout(r, gap));

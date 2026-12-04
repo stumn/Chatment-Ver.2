@@ -28,6 +28,8 @@ const config = {
   warmup: Number(arg('warmup', 10)),
   port: Number(arg('port', 3200)),
   browser: args.includes('--browser'),
+  // 偽の参加者を動かすプロセスの数（1つに詰め込むと、偽の参加者の側が詰まって測定が乱れる）
+  botProcs: Number(arg('bot-procs', 2)),
   // 止める操作（drag,chat,reaction,edit をカンマ区切りで）。どの操作が重いかを切り分けるときに使う
   disable: (arg('disable', '') || '').split(',').filter(Boolean),
   out: arg('out', null),
@@ -105,6 +107,28 @@ async function seedRoom(docId, count) {
   socket.disconnect();
 }
 
+/** 偽の参加者のプロセスごとの結果を1つにまとめる（回数・量は合計、CPU は最大、詰まりは最大） */
+function mergeBotReports(reports) {
+  const sumMaps = (key) => reports.reduce((acc, r) => {
+    for (const [k, v] of Object.entries(r[key])) acc[k] = (acc[k] || 0) + v;
+    return acc;
+  }, {});
+  return {
+    processes: reports.length,
+    connected: reports.reduce((sum, r) => sum + r.connected, 0),
+    cpuPercent: Math.max(...reports.map((r) => r.cpuPercent)),
+    sent: sumMaps('sent'),
+    receivedCount: sumMaps('receivedCount'),
+    receivedBytes: sumMaps('receivedBytes'),
+    errors: sumMaps('errors'),
+    loopDelayMs: {
+      p50: Math.max(...reports.map((r) => r.loopDelayMs.p50)),
+      p99: Math.max(...reports.map((r) => r.loopDelayMs.p99)),
+      max: Math.max(...reports.map((r) => r.loopDelayMs.max)),
+    },
+  };
+}
+
 function printSummary(result) {
   const s = result.server;
   const p = result.probe;
@@ -136,7 +160,7 @@ function printSummary(result) {
     console.log(`  描画: ${w.fps}回/秒、100ms以上止まった回数 ${w.stallsOver100ms}`);
     if (w.pageErrors.length) console.log(`  ページのエラー: ${w.pageErrors.join(' / ')}`);
   }
-  console.log(`\n偽の参加者側: CPU ${b.cpuPercent}%、詰まり 99% ${Math.round(b.loopDelayMs.p99)}ms（大きいと、測った遅れに偽の参加者側の遅れが混ざっている）`);
+  console.log(`\n偽の参加者側（${b.processes}プロセス、いちばん忙しいもの）: CPU ${b.cpuPercent}%、詰まり 99% ${Math.round(b.loopDelayMs.p99)}ms（大きいと、測った遅れに偽の参加者側の遅れが混ざっている）`);
 }
 
 async function main() {
@@ -164,12 +188,16 @@ async function main() {
   })).json();
   await seedRoom(room.docId, config.seed);
 
-  const bots = fork(path.join(__dirname, 'bots.js'), [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+  const botProcs = Array.from({ length: Math.max(1, config.botProcs) }, () => fork(path.join(__dirname, 'bots.js'), [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] }));
   const probe = fork(path.join(__dirname, 'probe.js'), [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
-  children.push(bots, probe);
-  log(`connecting ${config.users} bots over ${config.ramp}s`);
-  const started = await request(bots, { type: 'start', config: { url: BASE, docId: room.docId, users: config.users, profile: config.profile, rampMs: config.ramp * 1000, disable: config.disable } }, 'started');
-  log(`bots connected: ${started.connected}`);
+  children.push(...botProcs, probe);
+  log(`connecting ${config.users} bots over ${config.ramp}s (${botProcs.length} processes)`);
+  const perProc = Math.ceil(config.users / botProcs.length);
+  const started = await Promise.all(botProcs.map((child, k) => {
+    const users = Math.max(0, Math.min(perProc, config.users - k * perProc));
+    return request(child, { type: 'start', config: { url: BASE, docId: room.docId, users, offset: k * perProc, profile: config.profile, rampMs: config.ramp * 1000, disable: config.disable } }, 'started');
+  }));
+  log(`bots connected: ${started.reduce((sum, s) => sum + s.connected, 0)}`);
   await request(probe, { type: 'start', config: { url: BASE, docId: room.docId } }, 'started');
 
   let browser = null;
@@ -182,7 +210,7 @@ async function main() {
   log(`warming up ${config.warmup}s`);
   await wait(config.warmup * 1000);
   await fetch(`${BASE}/__bench/reset`, { method: 'POST' });
-  await Promise.all([request(bots, { type: 'reset' }, 'reset-done'), request(probe, { type: 'reset' }, 'reset-done')]);
+  await Promise.all([...botProcs.map((c) => request(c, { type: 'reset' }, 'reset-done')), request(probe, { type: 'reset' }, 'reset-done')]);
   log(`measuring ${config.duration}s`);
 
   let browserRaw = null;
@@ -194,7 +222,7 @@ async function main() {
   }
 
   const serverStats = await (await fetch(`${BASE}/__bench/stats`)).json();
-  const botReport = (await request(bots, { type: 'report' }, 'report')).report;
+  const botReport = mergeBotReports(await Promise.all(botProcs.map(async (c) => (await request(c, { type: 'report' }, 'report')).report)));
   const probeReport = (await request(probe, { type: 'report' }, 'report')).report;
   const result = { config, server: serverStats, bots: botReport, probe: probeReport };
   if (browser) {
@@ -203,7 +231,7 @@ async function main() {
     await browser.browser.close();
   }
 
-  await Promise.all([request(bots, { type: 'stop' }, 'stopped'), request(probe, { type: 'stop' }, 'stopped')]);
+  await Promise.all([...botProcs.map((c) => request(c, { type: 'stop' }, 'stopped')), request(probe, { type: 'stop' }, 'stopped')]);
   printSummary(result);
 
   const outPath = config.out || path.join(__dirname, 'results', `${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
