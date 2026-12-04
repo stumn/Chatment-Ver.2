@@ -107,10 +107,11 @@ function startAutoSnapshot({ SummarySnapshot, Room, getLive, listDocs, config = 
   const detector = createDetector(config);
   const timer = setInterval(async () => {
     for (const docId of listDocs()) {
-      const live = getLive(docId);
-      const result = detector.check(docId, live, Date.now());
-      if (!result.save) continue;
+      // 1つのルームで思わぬエラーが起きても、他のルームの検知は続ける
       try {
+        const live = getLive(docId);
+        const result = detector.check(docId, live, Date.now());
+        if (!result.save) continue;
         const room = await Room.findOne({ docId }).select('status');
         if (!room || room.status !== 'open') continue;
         await saveSnapshot({ SummarySnapshot, Room }, {
