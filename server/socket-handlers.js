@@ -1,4 +1,5 @@
-const { sanitizeUserAction } = require('./lib/sanitize');
+const { sanitizeUserAction, toUpdateBytes } = require('./lib/sanitize');
+const { guardHandler } = require('./lib/socket-guard');
 const { RatioTracker } = require('./lib/ratio-tracker');
 const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
@@ -21,7 +22,7 @@ function ratioRoomOf(docId) {
  *
  * deps:
  *   models: { User, Room, RoomMember }
- *   docs: { getSnapshot, applyUpdate, toUpdateBytes } — 文書の読み込みと更新（snapshot-manager）
+ *   docs: { getSnapshot, applyUpdate } — 文書の読み込みと更新（snapshot-manager）
  *   saveSystemLog, saveUserActionLog — ログの保存
  *
  * 戻り値は、REST API やスナップショットの自動検知から使う操作の一覧。
@@ -124,36 +125,9 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     );
   }
 
-  /**
-   * 受け取ったイベントの処理で起きた思わぬエラーを、ここで受け止めて記録する。
-   * （処理の途中で投げられたエラーが外に漏れると、サーバー全体が落ちたり、
-   *   Node の「処理されなかったエラー」として扱われたりするため）
-   */
-  function guardHandler(socket, event, handler) {
-    const report = (err) => {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      console.error(`[WS] Unexpected error in "${event}" handler for ${socket.id}:`, err);
-      saveSystemLog(
-        'error',
-        'error',
-        { socketId: socket.id, message: `Unexpected error in ${event}: ${errMsg}` },
-        socket.roomId || null,
-        socket.docId || null
-      );
-    };
-    return (...args) => {
-      try {
-        const result = handler(...args);
-        if (result && typeof result.then === 'function') result.catch(report);
-      } catch (err) {
-        report(err);
-      }
-    };
-  }
-
   io.on('connection', (socket) => {
     // このソケットのイベントは、すべて guardHandler を通して受け取る
-    const on = (event, handler) => socket.on(event, guardHandler(socket, event, handler));
+    const on = (event, handler) => socket.on(event, guardHandler(socket, event, handler, saveSystemLog));
 
     console.log(`[WS] Client connected: ${socket.id}`);
     saveSystemLog('info', 'client-connected', { socketId: socket.id });
@@ -272,7 +246,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       // 更新はバイナリだけを受け付ける。正しいクライアントは必ずバイナリを送るので、
       // それ以外（{ length: 1e8 } のようなもの）は黙って捨てる。
       // （以前はそのまま変換していたため、小さなデータ1つでサーバー全体が数秒止まった）
-      const update = docs.toUpdateBytes(rawUpdate);
+      const update = toUpdateBytes(rawUpdate);
       if (!update) {
         console.warn(`[WS] Ignored non-binary update from ${socket.id} for "${docId}"`);
         return;

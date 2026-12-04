@@ -1,5 +1,6 @@
 const { LoroDoc, LoroMap, LoroText } = require('loro-crdt');
 const { DocumentSnapshot } = require('./db');
+const { toUpdateBytes } = require('./lib/sanitize');
 
 // データベースへの保存は「最後の更新から最大でこの時間後」にまとめて行う
 const SAVE_INTERVAL_MS = 1000;
@@ -222,8 +223,7 @@ async function flushAllSaves() {
  * 文書が大きくなるとサーバー全体が固まる原因になっていた。
  */
 async function applyUpdate(docId, updateBinary) {
-  // バイナリ以外を new Uint8Array() に渡すと、{ length: 1e8 } のような小さなデータでも
-  // 巨大な配列が作られ、その間サーバー全体が止まってしまう。ここでは必ずバイナリだけを受け付ける。
+  // 呼び出し元でも確認しているが、どこから呼ばれても安全なよう、ここでもバイナリだけを受け付ける
   const bytes = toUpdateBytes(updateBinary);
   if (!bytes) throw new TypeError('update must be non-empty binary data');
 
@@ -240,16 +240,6 @@ async function applyUpdate(docId, updateBinary) {
   }
 
   scheduleSave(docId, doc);
-}
-
-/**
- * 届いた更新データを Uint8Array にする。バイナリ（Buffer / Uint8Array / ArrayBuffer）で、
- * 空でないときだけ受け付け、それ以外は null を返す。
- */
-function toUpdateBytes(value) {
-  if (value instanceof Uint8Array) return value.byteLength > 0 ? value : null; // Buffer も含む
-  if (value instanceof ArrayBuffer) return value.byteLength > 0 ? new Uint8Array(value) : null;
-  return null;
 }
 
 /**
@@ -280,4 +270,4 @@ function startIdleUnload(isInUse) {
   return () => clearInterval(timer);
 }
 
-module.exports = { getSnapshot, applyUpdate, getOrCreateDoc, flushAllSaves, startIdleUnload, toUpdateBytes };
+module.exports = { getSnapshot, applyUpdate, getOrCreateDoc, flushAllSaves, startIdleUnload };

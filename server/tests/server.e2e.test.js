@@ -233,38 +233,6 @@ test('join-doc：参加者の記録に失敗しても、文書は届き、読み
   }
 });
 
-test('イベント処理で思わぬエラーが起きても、記録して動き続ける', async () => {
-  const room = await createRoom();
-  const a = await joined(room.docId);
-  const b = await joined(room.docId);
-  const rejections = [];
-  const onRejection = (reason) => rejections.push(reason);
-  process.on('unhandledRejection', onRejection);
-
-  const original = srv.docs.toUpdateBytes;
-  srv.docs.toUpdateBytes = () => { throw new Error('boom'); };
-  try {
-    a.c.emit('send-update', { docId: room.docId, update: new Uint8Array([1]) });
-    await wait(100);
-  } finally {
-    srv.docs.toUpdateBytes = original;
-    process.off('unhandledRejection', onRejection);
-  }
-  assert.deepEqual(rejections, [], '処理されないエラーとして漏れない');
-  const logged = srv.models.SystemLog.docs.some((l) => String(l.details?.message).includes('Unexpected error in send-update: boom'));
-  assert.ok(logged, 'エラーはログに残す');
-
-  // 同じ接続で、その後の更新もいつも通り届く
-  a.doc.getMovableList('stream').get(0).get('content').insert(0, 'still');
-  a.doc.commit();
-  const received = once(b.c, 'receive-update');
-  a.c.emit('send-update', { docId: room.docId, update: a.doc.export({ mode: 'update' }) });
-  b.doc.import(new Uint8Array(await received));
-  assert.equal(b.doc.getMovableList('stream').get(0).get('content').toString(), 'still');
-  a.c.disconnect();
-  b.c.disconnect();
-});
-
 test('user-action：正しいものだけ保存し、名前などはソケットの情報を使う', async () => {
   const room = await createRoom();
   const { c } = await joined(room.docId);

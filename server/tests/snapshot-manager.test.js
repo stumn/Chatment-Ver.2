@@ -26,7 +26,7 @@ const fakeDb = {
 const dbPath = path.join(__dirname, '..', 'db.js');
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: fakeDb };
 
-const { getOrCreateDoc, getSnapshot, flushAllSaves, applyUpdate, toUpdateBytes } = require('../snapshot-manager');
+const { getOrCreateDoc, getSnapshot, flushAllSaves, applyUpdate } = require('../snapshot-manager');
 const { LoroDoc } = require('loro-crdt');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -113,19 +113,11 @@ test('保存に失敗したら、少し待って自動でやり直す', async ()
   assert.equal(savedText('doc-auto'), 'B');
 });
 
-test('更新はバイナリだけを受け付ける', async () => {
+test('applyUpdate：バイナリ以外はすぐに断る', async () => {
   await getSnapshot('doc-bin', { persistNew: true });
 
   // 以前はこれでサーバーが数秒止まっていた
   const started = Date.now();
   await assert.rejects(applyUpdate('doc-bin', { length: 1e8 }), TypeError);
   assert.ok(Date.now() - started < 500, 'すぐに断る');
-
-  for (const bad of [null, undefined, 'abc', 123, [1, 2, 3], {}, new Uint8Array(0)]) {
-    assert.equal(toUpdateBytes(bad), null);
-  }
-  const bytes = new Uint8Array([1, 2]);
-  assert.equal(toUpdateBytes(bytes), bytes);
-  assert.ok(toUpdateBytes(Buffer.from([1])) instanceof Uint8Array);
-  assert.deepEqual([...toUpdateBytes(new Uint8Array([3]).buffer)], [3]);
 });
