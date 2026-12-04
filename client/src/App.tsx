@@ -157,7 +157,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     handleMouseDown,
     handleRatioDoubleClick,
     setRatioWithCause,
-  } = useSyncedSplitView({ connectionState, isMobileLayout, mobilePanel });
+  } = useSyncedSplitView({ docId, connectionState, isMobileLayout, mobilePanel });
   const { docNodes, chatNodes } = useOverflow(nodes, chatPanelRef, 36);
   const mobileChatNodes = nodes
     .filter(node => node.node.content.trim().length > 0)
@@ -201,8 +201,10 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     }
 
     let delay = 0;
+    // ジャンプ先が隠れるほど仕切りが端に寄っているときは、半々（50%）に戻してから飛ぶ。
+    // ドキュメントへ飛ぶときも、チャットへ飛ぶときと同じ 50% にそろえている（以前は 40%）
     if (targetPanel === 'doc' && ratio < 0.2) {
-      setRatioWithCause(0.4, 'jump'); // slightly leaning left so doc is visible
+      setRatioWithCause(0.5, 'jump');
       delay = 150;
     } else if (targetPanel === 'chat' && ratio > 0.8) {
       setRatioWithCause(0.5, 'jump');

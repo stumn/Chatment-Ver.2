@@ -1,7 +1,7 @@
 import { useCallback, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, moveNodeByKeyboard, type EditBase } from '../loro/schema';
+import { updateDocContent, moveNodeByKeyboard, targetInfoOf, type EditBase } from '../loro/schema';
 import { emitUserAction } from '../loro/user-action';
 import { findDocScroller, keepInComfortZone } from '../utils/scrollFollow';
 import { hintKeyboardReorder } from './useFlipReorder';
@@ -200,6 +200,7 @@ export function useBlockLoroSync({
     emitUserAction({
       type: 'indent',
       targetId: blockId,
+      ...targetInfoOf(loroMap),
       before: { indent: currentIndent },
       after: { indent: nextIndent },
       actionDetails: `インデント変更: ${currentIndent} → ${nextIndent}`,

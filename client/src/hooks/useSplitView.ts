@@ -8,13 +8,17 @@ const MIN_RATIO = 0.0;
 const MAX_RATIO = 1.0;
 
 interface UseSplitViewOptions {
+  /** 位置をルームごとに覚えるための、ルームの docId */
+  docId: string;
   onDragStart?: (startRatio: number) => void;
   onDragEnd?: (startRatio: number, endRatio: number, durationMs: number) => void;
 }
 
-export function useSplitView(options?: UseSplitViewOptions) {
+export function useSplitView(options: UseSplitViewOptions) {
+  const { docId } = options;
   const [ratio, setRatio] = useState(() => {
-    return loadSplitRatio() ?? DEFAULT_RATIO;
+    // そのルームで覚えている位置。初めてのルームなら半々から
+    return loadSplitRatio(docId) ?? DEFAULT_RATIO;
   });
   const [isDragging, setIsDragging] = useState(false);
   const isDraggingRef = useRef(false);
@@ -58,16 +62,16 @@ export function useSplitView(options?: UseSplitViewOptions) {
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
     // Persist ratio
-    saveSplitRatio(ratio);
+    saveSplitRatio(docId, ratio);
     options?.onDragEnd?.(startRatio, endRatio, duration);
-  }, [ratio, options]);
+  }, [ratio, options, docId]);
 
   // ダブルクリックで、いつも半々（0.5）に戻す
   const handleDoubleClick = useCallback(() => {
     const nextRatio = 0.5;
     setRatio(nextRatio);
-    saveSplitRatio(nextRatio);
-  }, []);
+    saveSplitRatio(docId, nextRatio);
+  }, [docId]);
 
   useEffect(() => {
     window.addEventListener('mousemove', handleMouseMove);
@@ -78,10 +82,24 @@ export function useSplitView(options?: UseSplitViewOptions) {
     };
   }, [handleMouseMove, handleMouseUp]);
 
-  // Save on ratio change (debounced via the mouseup)
+  // ページを読み込み直さずにルームが変わったときは、そのルームで覚えている位置に切り替える
+  const savedDocIdRef = useRef(docId);
   useEffect(() => {
-    saveSplitRatio(ratio);
-  }, [ratio]);
+    if (savedDocIdRef.current === docId) return;
+    savedDocIdRef.current = docId;
+    setRatio(loadSplitRatio(docId) ?? DEFAULT_RATIO);
+  }, [docId]);
+
+  // 位置が変わるたびに、そのルームの分として保存する。
+  // ルームが変わった直後の1回は、前のルームの位置を新しいルームに書き込まないよう飛ばす
+  const lastSaveDocIdRef = useRef(docId);
+  useEffect(() => {
+    if (lastSaveDocIdRef.current !== docId) {
+      lastSaveDocIdRef.current = docId;
+      return;
+    }
+    saveSplitRatio(docId, ratio);
+  }, [ratio, docId]);
 
   return {
     ratio,

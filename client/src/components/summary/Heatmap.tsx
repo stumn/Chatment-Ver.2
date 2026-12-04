@@ -93,7 +93,7 @@ export const Heatmap: React.FC<{ data: TimelineData }> = ({ data }) => {
         </svg>
 
         {hover && bins[hover.col] && (
-          <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 90), width - 90), top: Math.max(hover.y - 12, 0) }} role="status">
+          <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 90), width - 90), top: Math.max(hover.y - 12, 0) }} aria-hidden="true">
             <div className="bar-chart__tooltip-title">
               {hhmm(bins[hover.col].start)}〜{hhmm(bins[hover.col].start + data.binMs)}
             </div>

@@ -44,6 +44,21 @@ function readAuthorInfo(nodeMap: LoroMap, prefix: string = ''): AuthorInfo {
   return { displayName, realName, userId };
 }
 
+/**
+ * 操作ログに付ける「相手の投稿」の情報。
+ * - targetAuthor：書き手のログイン名（ログの author と同じ値なので、そのまま突き合わせられる）
+ * - targetSource：'chat'（チャットから書いた投稿）か 'doc'（ドキュメントから書いた投稿）
+ * 書き手がまだいない空の行は targetAuthor が null。
+ */
+export function targetInfoOf(nodeMap: LoroMap): { targetAuthor: string | null; targetSource: 'chat' | 'doc' | null } {
+  const { realName } = readAuthorInfo(nodeMap);
+  const type = nodeMap.get('type');
+  return {
+    targetAuthor: realName || null,
+    targetSource: type === 'chat' ? 'chat' : type === 'doc' ? 'doc' : null,
+  };
+}
+
 /** subAuthorsをJSON文字列として保存 */
 function writeSubAuthors(nodeMap: LoroMap, subAuthors: AuthorInfo[]) {
   nodeMap.set('subAuthors', JSON.stringify(subAuthors));
@@ -539,6 +554,7 @@ export function moveNode(
   emitUserAction({
     type: 'doc-move',
     targetId: blockId,
+    ...(movedMap ? targetInfoOf(movedMap) : {}),
     before: { fromIndex, blockId },
     after: { toIndex: newIndex },
     actionDetails: `ブロックを並び替え: ${fromIndex} → ${newIndex}`,
@@ -580,6 +596,7 @@ export function addReaction(
   emitUserAction({
     type: 'reaction',
     targetId: blockId,
+    ...targetInfoOf(nodeMap),
     before: prevEmoji ? { emoji: prevEmoji } : null,
     after: emoji ? { emoji } : null,
     contentPreview: emoji || '',
@@ -624,6 +641,7 @@ export function toggleEmojiReaction(
   emitUserAction({
     type: 'emojiReaction',
     targetId: blockId,
+    ...targetInfoOf(nodeMap),
     before: exists ? { emoji, active: true } : null,
     after: isAdding ? { emoji, active: true } : null,
     contentPreview: emoji,
@@ -703,6 +721,8 @@ export function updateDocContent(
 
   const currentAuthorUserId = (nodeMap.get('authorUserId') as string) || '';
   const currentSubAuthors = readSubAuthors(nodeMap);
+  // 相手の投稿の情報は、書き換える前に読んでおく（空の行への初めての書き込みでは、下で書き手が自分に変わるため）
+  const target = targetInfoOf(nodeMap);
 
   const contentVal = nodeMap.get('content');
   let loroText: LoroText;
@@ -760,9 +780,16 @@ export function updateDocContent(
     base.text = loroText.toString();
   }
 
+  // 文が変わっていないときは記録しない。
+  // 行末で Enter を押したとき（前半＝元の文のまま保存し直す）や、空の行で Enter を押したときに、
+  // 「前も後も同じ文」の編集ログが残っていたため。保存の処理（上の commit）は今までどおり行う
+  // （呼び出し側が直前に変えた見出しなどの設定を、ここで確定させているため）。
+  if (newText === currentText) return;
+
   emitUserAction({
     type: 'doc-edit',
     targetId: blockId,
+    ...target,
     before: { text: currentText },
     after: { text: newText },
     contentPreview: newText.substring(0, 100),
@@ -806,6 +833,7 @@ export function deleteDocNode(
           emitUserAction({
             type: 'doc-edit',
             targetId: blockId,
+            ...targetInfoOf(nodeMap),
             before: { text: blockText },
             after: { text: '' },
             contentPreview: '',

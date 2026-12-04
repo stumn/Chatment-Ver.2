@@ -13,6 +13,10 @@ export interface UserActionPayload {
   after?: unknown;
   contentPreview?: string;
   actionDetails?: string;
+  /** 相手の投稿の書き手（ログイン名）。空の行など書き手がいないときは null */
+  targetAuthor?: string | null;
+  /** 相手の投稿の出どころ（チャットから／ドキュメントから） */
+  targetSource?: 'chat' | 'doc' | null;
 }
 
 type UserActionSender = (payload: UserActionPayload) => void;

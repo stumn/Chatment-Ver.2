@@ -33,6 +33,23 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
   const editLocks = new EditLockRegistry();
   const ratioStateLog = createRatioStateLogger(saveUserActionLog);
 
+  /**
+   * 操作ログに付ける「操作した瞬間の本人の状態」。
+   * - ratio：今の仕切りの位置（ドキュメント側の割合。ratio-state の after.ratio と同じ向き）
+   * - スマホ表示の人や、まだ位置が届いていない人は ratio が null
+   * - device：'desktop' | 'mobile'。まだ届いていなければ null
+   */
+  function actorStateOf(socket) {
+    const device = socket.device === 'desktop' || socket.device === 'mobile' ? socket.device : null;
+    const raw = device === 'mobile' ? null : ratios.ratioOf(socket.id);
+    const ratio = raw === null ? null : Number(raw.toFixed(3));
+    return {
+      ratio,
+      chatRatio: ratio === null ? null : Number((1 - ratio).toFixed(3)),
+      device,
+    };
+  }
+
   // ─── ルームの状態のキャッシュ ───
   // docId -> 'open' | 'closed' | 'hidden'
   // 書き込みのたびにデータベースへ問い合わせないよう、メモリに覚えておく。
@@ -288,6 +305,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
         userAttribute: socket.userAttribute || '',
         userAgeGroup: socket.userAgeGroup || '',
         ...action,
+        actorState: actorStateOf(socket),
       });
     });
 

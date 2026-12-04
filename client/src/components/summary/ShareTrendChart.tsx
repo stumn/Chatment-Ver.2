@@ -89,7 +89,7 @@ export const ShareTrendChart: React.FC<{ data: TimelineData }> = ({ data }) => {
           const b = bins[hover.col];
           const total = b.groups.reduce((a, v) => a + v, 0);
           return (
-            <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 100), width - 100), top: Math.max(hover.y - 12, 0) }} role="status">
+            <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 100), width - 100), top: Math.max(hover.y - 12, 0) }} aria-hidden="true">
               <div className="bar-chart__tooltip-title">{hhmm(b.start)}〜{hhmm(b.start + data.binMs)}</div>
               {total <= 0 ? (
                 <div>比率が分かる参加者がいません</div>

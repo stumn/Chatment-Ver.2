@@ -10,6 +10,8 @@ const DRAG_SEND_INTERVAL_MS = 300;
 export type RatioChangeCause = 'jump' | 'telomere';
 
 interface Options {
+  /** 仕切りの位置をルームごとに覚えるための、ルームの docId */
+  docId: string;
   connectionState: ConnectionState;
   isMobileLayout: boolean;
   mobilePanel: 'chat' | 'doc';
@@ -24,11 +26,12 @@ interface Options {
  *
  * スマホ表示（仕切りを使わない画面）では、位置は送らない。
  */
-export function useSyncedSplitView({ connectionState, isMobileLayout, mobilePanel }: Options) {
+export function useSyncedSplitView({ docId, connectionState, isMobileLayout, mobilePanel }: Options) {
   /** 最後にサーバーへ送った位置 */
   const lastSentRatio = useRef<number | null>(null);
 
   const split = useSplitView({
+    docId,
     onDragStart: (startRatio) => {
       emitUserAction({
         type: 'split-drag-start',

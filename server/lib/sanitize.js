@@ -8,6 +8,8 @@ const LIMITS = {
   TARGET_ID: 200,
   CONTENT_PREVIEW: 500,
   ACTION_DETAILS: 2000,
+  // 相手の投稿の書き手（ログイン名）
+  TARGET_AUTHOR: 100,
   // before / after は編集前後のブロック全文が入るので大きめにする
   STATE_BYTES: 20 * 1024,
 };
@@ -54,6 +56,22 @@ function sanitizeUserAction(payload) {
     actionDetails: clipString(payload.actionDetails, LIMITS.ACTION_DETAILS),
     before: limitState(payload.before),
     after: limitState(payload.after),
+    ...sanitizeTarget(payload),
+  };
+}
+
+/**
+ * 相手の投稿の情報（いいね・リアクション・編集・並び替え・字下げのログに付く）。
+ * どちらの項目も送られていなければ何も返さない（関係のないログには項目を作らない）。
+ * - targetAuthor：書き手のログイン名。空・文字列でないときは null
+ * - targetSource：'chat' か 'doc'。それ以外は null
+ */
+function sanitizeTarget(payload) {
+  if (!('targetAuthor' in payload) && !('targetSource' in payload)) return {};
+  const author = clipString(payload.targetAuthor, LIMITS.TARGET_AUTHOR);
+  return {
+    targetAuthor: author ? author : null,
+    targetSource: payload.targetSource === 'chat' || payload.targetSource === 'doc' ? payload.targetSource : null,
   };
 }
 

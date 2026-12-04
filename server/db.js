@@ -88,6 +88,14 @@ const userActionLogSchema = new mongoose.Schema({
   actionDetails: { type: String },
   before: { type: mongoose.Schema.Types.Mixed, default: null }, // 操作前の状態
   after: { type: mongoose.Schema.Types.Mixed, default: null },  // 操作後の状態
+  // ─── 2026-12 に追加（それより前のログには無い。無いときは「分からない」として扱う） ───
+  // 操作した瞬間の本人の状態：{ ratio: ドキュメント側の割合 | null, chatRatio: チャット側の割合 | null, device: 'desktop' | 'mobile' | null }
+  // 画面からの操作ログ（user-action）にだけサーバーが付ける。位置が分からないとき（スマホ・接続直後など）は ratio が null
+  actorState: { type: mongoose.Schema.Types.Mixed },
+  // 相手の投稿の書き手（ログイン名。author と同じ種類の値）と出どころ（'chat' | 'doc'）
+  // いいね・絵文字リアクション・編集・並び替え・字下げのログに付く。空の行など書き手がいないときは null
+  targetAuthor: { type: String },
+  targetSource: { type: String },
 });
 const UserActionLog = mongoose.model('UserActionLog', userActionLogSchema);
 
@@ -108,7 +116,7 @@ const SummarySnapshot = mongoose.model('SummarySnapshot', summarySnapshotSchema)
 
 
 async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/compact-chatment';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/chatment-v2';
   try {
     await mongoose.connect(uri);
     console.log('[DB] Connected to MongoDB');

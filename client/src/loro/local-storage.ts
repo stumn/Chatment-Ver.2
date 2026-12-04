@@ -29,20 +29,24 @@ export function loadSnapshot(docId: string): Uint8Array | null {
 }
 
 /**
- * Save the split-view ratio to LocalStorage.
+ * 仕切りの位置は、ルームごとに覚える（キー：chatment-v2-split-ratio:<docId>）。
+ * - 初めて入るルームは、覚えている値がないので 50% から始まる
+ * - 同じルームで再読み込みしたときは、直前の位置から始まる
+ * 以前の版が使っていた、全ルーム共通の保存値は読まない。
+ * 読むと、ほかのルームで動かした位置を引き継いでしまうため。
  */
-export function saveSplitRatio(ratio: number): void {
-  localStore.set(LOCAL_KEYS.splitRatio, String(ratio));
+export function saveSplitRatio(docId: string, ratio: number): void {
+  if (!docId) return;
+  localStore.set(LOCAL_KEY_PREFIXES.splitRatio + docId, String(ratio));
 }
 
-/**
- * Load the split-view ratio from LocalStorage.
- */
-export function loadSplitRatio(): number | null {
-  const val = localStore.get(LOCAL_KEYS.splitRatio);
+/** そのルームで覚えている仕切りの位置（0〜1）。なければ null */
+export function loadSplitRatio(docId: string): number | null {
+  if (!docId) return null;
+  const val = localStore.get(LOCAL_KEY_PREFIXES.splitRatio + docId);
   if (val === null) return null;
   const num = parseFloat(val);
-  return isNaN(num) ? null : num;
+  return isNaN(num) || num < 0 || num > 1 ? null : num;
 }
 
 /**

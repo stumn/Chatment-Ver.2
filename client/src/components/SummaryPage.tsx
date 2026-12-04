@@ -160,16 +160,16 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
           <button aria-pressed={period === 'all'} className={period === 'all' ? 'is-active' : ''} onClick={() => setPeriod('all')}>
             全期間
           </button>
-          {days.map((d, i) => (
+          {days.map((d) => (
             <button key={d} aria-pressed={period === d} className={period === d ? 'is-active' : ''} onClick={() => setPeriod(d)}>
-              {i + 1}日目<span className="summary-filter__date">（{shortDate(d)}）</span>
+              {shortDate(d)}
             </button>
           ))}
         </div>
 
         {data && n && (
           <div className={`summary-sections ${loading ? 'is-loading' : ''}`}>
-            {/* グラフ1 */}
+            {/* 参加者の画面の比率 */}
             <section className="summary-card">
               <h2>参加者の画面の比率</h2>
               <p className="summary-card__sub">期間中に、いちばん長く使った画面の配分で分けた人数</p>
@@ -179,12 +179,20 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 categoryColors={data.groups.map((g) => GROUP_COLOR_BY_KEY[g.key])}
                 unit="人"
                 ariaLabel="参加者の画面の比率ごとの人数"
+                showTable={isAdmin}
               />
+              {/* グループの基準（色見本つきの凡例） */}
+              <ul className="summary-group-legend" aria-label="グループの基準">
+                {data.groups.map((g) => (
+                  <li key={g.key}>
+                    <span className="bar-chart__swatch" style={{ background: GROUP_COLOR_BY_KEY[g.key] }} aria-hidden="true" />
+                    <span className="summary-group-legend__name">{g.label.join('')}</span>
+                    <span className="summary-group-legend__rule">{g.rule}</span>
+                  </li>
+                ))}
+              </ul>
               <ul className="summary-notes">
-                <li>
-                  グループの基準：{data.groups.map((g) => `${g.label.join('')}＝${g.rule}`).join('、')}。
-                  期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。
-                </li>
+                <li>期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。</li>
                 <li>
                   そのうち、期間中に自分で仕切りを一度も動かさなかった人：{n.notMovedPeople}人
                   {n.notMovedPeople > 0 && (
@@ -200,7 +208,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               </ul>
             </section>
 
-            {/* グラフ2 */}
+            {/* グループごとの投稿の出どころ */}
             <section className="summary-card">
               <h2>グループごとの投稿の出どころ</h2>
               <p className="summary-card__sub">投稿した人のグループごとに、チャットとドキュメントのどちらから書いたかを数えた件数</p>
@@ -212,10 +220,11 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 ]}
                 unit="件"
                 ariaLabel="グループごとの、チャットから書いた投稿とドキュメントから書いた投稿の件数"
+                showTable={isAdmin}
               />
               <ul className="summary-notes">
                 <li>削除された投稿を含みます。</li>
-                <li>グループは、投稿した人の画面の比率（グラフ1と同じ分け方）で決めています。</li>
+                <li>グループは、投稿した人の画面の比率で決めています（「参加者の画面の比率」と同じ分け方）。</li>
                 <li>比率が分からない人の投稿：チャット{n.unknownPosts.chat}件、ドキュメント{n.unknownPosts.doc}件（グラフには含めていません）</li>
                 <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>
               </ul>
@@ -225,7 +234,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
             {period === 'all' ? (
               <section className="summary-card">
                 <h2>時間の流れ</h2>
-                <p className="summary-empty">日ごとの期間（1日目・2日目…）を選ぶと、仕切り位置のヒートマップと、5グループの割合の推移を表示します。</p>
+                <p className="summary-empty">上の日付を選ぶと、仕切り位置のヒートマップと、5グループの割合の推移を表示します。</p>
               </section>
             ) : timeline && timeline.range ? (
               <>
@@ -246,7 +255,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                   <p className="summary-card__sub">{Math.round(timeline.binMs / 60000)}分ごとに、比率が分かる参加者の中で各グループが占めた割合</p>
                   <ShareTrendChart data={timeline} />
                   <ul className="summary-notes">
-                    <li>グループの分け方はグラフ1と同じです（その時間にいた位置で分けています）。</li>
+                    <li>グループの分け方は「参加者の画面の比率」と同じです（その時間にいた位置で分けています）。</li>
                     <li>棒にマウスを乗せると、その時間の平均人数と、スマホ・比率不明の人数も見られます。</li>
                   </ul>
                 </section>

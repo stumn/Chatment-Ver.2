@@ -87,7 +87,7 @@ export const PersonTimeline: React.FC<{ data: TimelineData }> = ({ data }) => {
           const s = p.segments[hover.seg];
           const what = s.device === 'mobile' ? 'スマホ' : s.group === null ? '比率不明' : `${GROUP_NAMES[s.group]}（チャット${Math.round((1 - (s.ratio ?? 0)) * 100)}%）`;
           return (
-            <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 100), width - 100), top: Math.max(hover.y - 12, 0) }} role="status">
+            <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 100), width - 100), top: Math.max(hover.y - 12, 0) }} aria-hidden="true">
               <div className="bar-chart__tooltip-title">{p.name}</div>
               <div>{hhmm(s.start)}〜{hhmm(s.end)}：{what}</div>
               <div className="share-trend__tooltip-foot">

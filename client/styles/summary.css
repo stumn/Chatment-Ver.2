@@ -139,6 +139,28 @@
   line-height: 1.7;
 }
 
+/* グループの基準（色見本つきの凡例）。広い画面では5つ横に並び、狭いと折り返す */
+.summary-group-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: var(--space-lg) 0 0;
+  padding: 0;
+}
+.summary-group-legend li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+}
+.summary-group-legend__name { font-size: var(--font-size-sm); font-weight: 600; color: var(--text-primary); }
+.summary-group-legend__rule { grid-column: 2; font-size: var(--font-size-xs); color: var(--text-secondary); }
+
 .summary-footer {
   margin: 0;
   font-size: var(--font-size-xs);

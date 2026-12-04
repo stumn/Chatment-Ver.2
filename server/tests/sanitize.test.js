@@ -64,3 +64,31 @@ test('toUpdateBytes：空でないバイナリだけを受け付ける', () => {
   assert.ok(toUpdateBytes(Buffer.from([1])) instanceof Uint8Array);
   assert.deepEqual([...toUpdateBytes(new Uint8Array([3]).buffer)], [3]);
 });
+
+test('sanitizeUserAction: 相手の投稿の情報は、送られたときだけ整えて残す', () => {
+  // 送られていなければ項目を作らない
+  const none = sanitizeUserAction({ type: 'chat' });
+  assert.equal('targetAuthor' in none, false);
+  assert.equal('targetSource' in none, false);
+
+  assert.deepEqual(
+    pick(sanitizeUserAction({ type: 'reaction', targetAuthor: 'テストB', targetSource: 'doc' })),
+    { targetAuthor: 'テストB', targetSource: 'doc' },
+  );
+  // 書き手のいない空の行・おかしな値は null にする
+  assert.deepEqual(
+    pick(sanitizeUserAction({ type: 'doc-edit', targetAuthor: null, targetSource: 'chat' })),
+    { targetAuthor: null, targetSource: 'chat' },
+  );
+  assert.deepEqual(
+    pick(sanitizeUserAction({ type: 'doc-move', targetAuthor: { $ne: 1 }, targetSource: 'other' })),
+    { targetAuthor: null, targetSource: null },
+  );
+  // 長すぎる名前は切る
+  const long = sanitizeUserAction({ type: 'indent', targetAuthor: 'x'.repeat(LIMITS.TARGET_AUTHOR + 5), targetSource: 'doc' });
+  assert.equal(long.targetAuthor.length, LIMITS.TARGET_AUTHOR);
+});
+
+function pick(r) {
+  return { targetAuthor: r.targetAuthor, targetSource: r.targetSource };
+}

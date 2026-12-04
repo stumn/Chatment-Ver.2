@@ -79,7 +79,7 @@ addPeople(3, 'mobile', 'chat-only', 'chat-only');
 addPeople(2, 'unknown', 'half', 'half'); // 比率の記録がなく、投稿だけある → 不明
 
 async function main() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/compact-chatment';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/chatment-v2';
   console.log(`接続先: ${uri.replace(/\/\/([^:/@]+):([^@]+)@/, '//$1:****@')}`);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
 

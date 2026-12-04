@@ -1,7 +1,8 @@
 /**
  * ブラウザに保存する値のキーと、安全な読み書き。
  *
- * キー名は過去のものをそのまま使っている（変えると、保存済みの設定が読めなくなるため）。
+ * 名前・属性・年代・文書の控え・仕切りの位置は、Ver.2 から頭を chatment-v2- にした（以前の版の保存値を引き継がないため）。
+ * それ以外のキー名は過去のものをそのまま使っている（変えると、保存済みの設定が読めなくなるため）。
  * プライベートモードなどでは localStorage / sessionStorage の読み書き自体が例外を投げるので、
  * ここを通して読み書きし、失敗しても画面が止まらないようにする。
  */
@@ -14,16 +15,17 @@ export const LOCAL_KEYS = {
   sidebarCollapsed: 'chatment-sidebar-collapsed',
   guideSeen: 'chatment-guide-seen',
   useCtrlEnter: 'chat_use_ctrl_enter',
-  splitRatio: 'compact-chatment-split-ratio',
-  userName: 'compact-chatment-username',
-  userAttribute: 'compact-chatment-user-attribute',
-  userAge: 'compact-chatment-user-age',
+  userName: 'chatment-v2-username',
+  userAttribute: 'chatment-v2-user-attribute',
+  userAge: 'chatment-v2-user-age',
 } as const;
 
 /** localStorage のキーの頭（ルームごとに分かれるもの） */
 export const LOCAL_KEY_PREFIXES = {
   /** 文書の手元の控え */
-  snapshot: 'compact-chatment-snapshot-',
+  snapshot: 'chatment-v2-snapshot-',
+  /** ルームごとの仕切りの位置（初めてのルームは50%から、同じルームでは直前の位置から） */
+  splitRatio: 'chatment-v2-split-ratio:',
   /** ルームごとの「同じ人です」確認済みの記録 */
   roomName: 'chatment-room-name-',
   /** 廃止した色番号の記録（ログアウト時に消すためだけに残している） */

@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
@@ -372,6 +372,7 @@ export function useEditorKeystrokes({
           emitUserAction({
             type: 'indent',
             targetId: blockId,
+            ...targetInfoOf(loroMap),
             before: { indent: currentIndent },
             after: { indent: nextIndent },
             actionDetails: `インデント変更: ${currentIndent} → ${nextIndent}`,
@@ -414,6 +415,7 @@ export function useEditorKeystrokes({
           emitUserAction({
             type: 'indent',
             targetId: blockId,
+            ...targetInfoOf(loroMap),
             before: { indent: currentIndent },
             after: { indent: nextIndent },
             actionDetails: `インデント変更: ${currentIndent} → ${nextIndent}`,
@@ -482,6 +484,7 @@ export function useEditorKeystrokes({
             emitUserAction({
               type: 'indent',
               targetId: blockId,
+              ...targetInfoOf(loroMap),
               before: { indent: currentIndent },
               after: { indent: currentIndent - 1 },
               actionDetails: `インデント変更: ${currentIndent} → ${currentIndent - 1}`,

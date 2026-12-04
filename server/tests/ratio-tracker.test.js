@@ -110,3 +110,14 @@ test('差分：一覧に差分を重ねると、今の全員の位置と一致�
   const expected = Object.fromEntries(t.ratios('A').map((r) => [r.id, r.ratio]));
   assert.deepEqual(Object.fromEntries(view), expected);
 });
+
+test('ratioOf：その接続の今の位置を返し、記録がなければ null', () => {
+  const t = new RatioTracker();
+  assert.equal(t.ratioOf('s1'), null);
+  t.set('s1', 'doc-a', 0.3);
+  assert.equal(t.ratioOf('s1'), 0.3);
+  t.set('s1', 'doc-a', 0.8);
+  assert.equal(t.ratioOf('s1'), 0.8);
+  t.delete('s1');
+  assert.equal(t.ratioOf('s1'), null);
+});

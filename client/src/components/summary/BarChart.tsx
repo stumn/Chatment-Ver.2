@@ -31,6 +31,8 @@ interface BarChartProps {
   /** 読み上げ用の説明 */
   ariaLabel: string;
   height?: number;
+  /** 「表で見る」を出すか（管理者のときだけ出す） */
+  showTable?: boolean;
 }
 
 const MARGIN = { top: 24, right: 8, bottom: 48, left: 40 };
@@ -57,7 +59,7 @@ function barPath(x: number, y: number, w: number, h: number): string {
   return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
 }
 
-export const BarChart: React.FC<BarChartProps> = ({ categories, series, categoryColors, unit, ariaLabel, height = 300 }) => {
+export const BarChart: React.FC<BarChartProps> = ({ categories, series, categoryColors, unit, ariaLabel, height = 300, showTable = false }) => {
   // 親の幅に合わせて描き直す（文字の大きさを保つため、viewBox で縮めない）
   const { ref: wrapRef, width } = useContainerWidth<HTMLDivElement>();
   const [hover, setHover] = useState<{ ci: number; x: number; y: number } | null>(null);
@@ -163,7 +165,7 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
               left: Math.min(Math.max(hover.x, 70), width - 70),
               top: Math.max(hover.y - 12, 0),
             }}
-            role="status"
+            aria-hidden="true"
           >
             <div className="bar-chart__tooltip-title">{categories[hover.ci].label.join('')}</div>
             {series.map((s, si) => (
@@ -177,26 +179,28 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
         )}
       </div>
 
-      {/* 表で見る（色に頼らず読めるように） */}
-      <details className="bar-chart__table">
-        <summary>表で見る</summary>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">グループ</th>
-              {series.map((s) => <th key={s.key} scope="col">{multi ? s.name : `${unit}数`}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {categories.map((c, ci) => (
-              <tr key={c.key}>
-                <th scope="row">{c.label.join('')}</th>
-                {series.map((s) => <td key={s.key}>{s.values[ci]}</td>)}
+      {/* 表で見る（管理者だけ。色に頼らず数字で確かめられるように） */}
+      {showTable && (
+        <details className="bar-chart__table">
+          <summary>表で見る</summary>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">グループ</th>
+                {series.map((s) => <th key={s.key} scope="col">{multi ? s.name : `${unit}数`}</th>)}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
+            </thead>
+            <tbody>
+              {categories.map((c, ci) => (
+                <tr key={c.key}>
+                  <th scope="row">{c.label.join('')}</th>
+                  {series.map((s) => <td key={s.key}>{s.values[ci]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
     </div>
   );
 };

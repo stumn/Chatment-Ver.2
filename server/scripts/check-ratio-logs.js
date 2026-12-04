@@ -4,7 +4,7 @@
  * 実行のしかた（プロジェクトのいちばん上のフォルダで）:
  *   node server/scripts/check-ratio-logs.js
  *
- * 接続先はサーバーと同じ：server/.env の MONGODB_URI、なければ mongodb://127.0.0.1:27017/compact-chatment
+ * 接続先はサーバーと同じ：server/.env の MONGODB_URI、なければ mongodb://127.0.0.1:27017/chatment-v2
  */
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -19,7 +19,7 @@ function maskUri(uri) {
 }
 
 async function main() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/compact-chatment';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/chatment-v2';
   console.log(`接続先: ${maskUri(uri)}`);
 
   // 5秒つながらなければ、あきらめてエラーにする

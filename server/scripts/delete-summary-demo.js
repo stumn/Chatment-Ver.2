@@ -35,7 +35,7 @@ async function deleteDemo() {
 }
 
 async function main() {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/compact-chatment';
+  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/chatment-v2';
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
   const result = await deleteDemo();
   console.log(`デモ用ルーム（${DEMO_DOC_ID}）を消しました:`, result);

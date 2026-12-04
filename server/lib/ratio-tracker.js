@@ -56,6 +56,12 @@ class RatioTracker {
     return this.entries.has(socketId);
   }
 
+  /** その接続の今の位置（0〜1）。記録がなければ null */
+  ratioOf(socketId) {
+    const entry = this.entries.get(socketId);
+    return entry && typeof entry.ratio === 'number' && !Number.isNaN(entry.ratio) ? entry.ratio : null;
+  }
+
   /** 記録を消す。消したならそのルームの docId、記録がなければ null を返す */
   delete(socketId) {
     const entry = this.entries.get(socketId);
