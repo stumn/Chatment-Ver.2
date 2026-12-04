@@ -12,6 +12,8 @@ import { useContainerWidth } from './common';
 export interface BarCategory {
   key: string;
   label: [string, string];
+  /** 名前の下に小さく添える説明（例：'チャット90%以上'）。かっこ付きで表示する */
+  note?: string;
 }
 
 export interface BarSeries {
@@ -78,9 +80,24 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
   const labelLines = categories.map((c) =>
     c.label.filter(Boolean).flatMap((l) => (l.length > fitChars ? [l.slice(0, Math.ceil(l.length / 2)), l.slice(Math.ceil(l.length / 2))] : [l]))
   );
-  // 下の余白は、ラベルの行数に合わせて広げる
+  // 名前の下の説明（かっこ付き）。名前より1px小さくし、入らなければ数字の前で2行に分ける
+  // （例：（ドキュメント／90%以上））
+  const noteFontSize = Math.max(9, labelFontSize - 1);
+  const noteFitChars = Math.max(2, Math.floor((bandW - 4) / noteFontSize));
+  const noteLines = categories.map((c) => {
+    if (!c.note) return [];
+    const text = `（${c.note}）`;
+    if (text.length <= noteFitChars) return [text];
+    const cut = text.search(/\d/);
+    return cut > 1 ? [text.slice(0, cut), text.slice(cut)] : [text];
+  });
+  // 下の余白は、ラベルと説明の行数に合わせて広げる
   const maxLines = Math.max(1, ...labelLines.map((l) => l.length));
-  const marginBottom = Math.max(MARGIN.bottom, Math.ceil(18 + (maxLines - 1) * labelFontSize * 1.25 + labelFontSize + 6));
+  const maxNoteLines = Math.max(0, ...noteLines.map((l) => l.length));
+  const marginBottom = Math.max(
+    MARGIN.bottom,
+    Math.ceil(18 + (maxLines - 1) * labelFontSize * 1.25 + maxNoteLines * noteFontSize * 1.3 + labelFontSize + 6)
+  );
 
   const plotH = height - MARGIN.top - marginBottom;
   const maxValue = Math.max(0, ...series.flatMap((s) => s.values));
@@ -128,7 +145,7 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
                   className={`bar-chart__hit ${isHover ? 'is-hover' : ''}`}
                   x={bandX} y={MARGIN.top} width={bandW} height={plotH}
                   tabIndex={0}
-                  aria-label={`${c.label.join('')}: ${series.map((s) => `${multi ? s.name + ' ' : ''}${s.values[ci]}${unit}`).join('、')}`}
+                  aria-label={`${c.label.join('')}${c.note ? `（${c.note}）` : ''}:${series.map((s) => `${multi ? s.name + ' ' : ''}${s.values[ci]}${unit}`).join('、')}`}
                   onMouseMove={(e) => {
                     const box = wrapRef.current!.getBoundingClientRect();
                     setHover({ ci, x: e.clientX - box.left, y: e.clientY - box.top });
@@ -153,6 +170,19 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
                     <tspan key={li} x={bandX + bandW / 2} dy={li === 0 ? 0 : '1.25em'}>{line}</tspan>
                   ))}
                 </text>
+                {noteLines[ci].length > 0 && (
+                  <text
+                    className="bar-chart__label-note"
+                    x={bandX + bandW / 2}
+                    y={MARGIN.top + plotH + 18 + (labelLines[ci].length - 1) * labelFontSize * 1.25 + noteFontSize * 1.4}
+                    textAnchor="middle"
+                    style={{ fontSize: noteFontSize }}
+                  >
+                    {noteLines[ci].map((line, li) => (
+                      <tspan key={li} x={bandX + bandW / 2} dy={li === 0 ? 0 : '1.3em'}>{line}</tspan>
+                    ))}
+                  </text>
+                )}
               </g>
             );
           })}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import '../../styles/summary.css';
 import { BarChart, type BarCategory } from './summary/BarChart';
 import { Heatmap } from './summary/Heatmap';
@@ -46,6 +46,10 @@ interface SummaryData {
 
 /** 'YYYY-MM-DD' → '11/29' */
 const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
+/** 今日の日付（日本時間）を 'YYYY-MM-DD' で。サーバーの日付の区切り（日本時間）とそろえる */
+const todayInJst = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ docId, isAdmin }) => {
   // URL の ?day=YYYY-MM-DD で、最初に開く期間を指定できる（日付つきのリンクを共有するため）
@@ -101,6 +105,24 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
 
   useEffect(() => { void load(period); }, [load, period]);
 
+  // 最初に開く期間を決める。
+  // - 期間が1日しかない → その日
+  // - 2日以上あり、その中に今日（日本時間）がある → 今日
+  // - それ以外 → 全期間のまま
+  // 最初の読み込みのときだけ行う（URL で日を指定したときや、あとで自分で「全期間」を押したときは、そのままにする）
+  const autoPickedRef = useRef(false);
+  useEffect(() => {
+    if (autoPickedRef.current || days.length === 0) return;
+    autoPickedRef.current = true;
+    if (period !== 'all') return;
+    if (days.length === 1) {
+      setPeriod(days[0]);
+      return;
+    }
+    const today = todayInJst();
+    if (days.includes(today)) setPeriod(today);
+  }, [days, period]);
+
   // タブ名：「ルーム名 サマリー - Chatment」（ルーム名がまだ無いときは「サマリー - Chatment」）
   useEffect(() => {
     setDocumentTitle(data?.title ? `${data.title} サマリー` : 'サマリー');
@@ -138,7 +160,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     );
   }
 
-  const categories: BarCategory[] = (data?.groups ?? []).map((g) => ({ key: g.key, label: g.label }));
+  const categories: BarCategory[] = (data?.groups ?? []).map((g) => ({ key: g.key, label: g.label, note: g.rule }));
   const n = data?.notes;
 
   return (
@@ -181,16 +203,6 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 ariaLabel="参加者の画面の比率ごとの人数"
                 showTable={isAdmin}
               />
-              {/* グループの基準（色見本つきの凡例） */}
-              <ul className="summary-group-legend" aria-label="グループの基準">
-                {data.groups.map((g) => (
-                  <li key={g.key}>
-                    <span className="bar-chart__swatch" style={{ background: GROUP_COLOR_BY_KEY[g.key] }} aria-hidden="true" />
-                    <span className="summary-group-legend__name">{g.label.join('')}</span>
-                    <span className="summary-group-legend__rule">{g.rule}</span>
-                  </li>
-                ))}
-              </ul>
               <ul className="summary-notes">
                 <li>期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。</li>
                 <li>
@@ -200,7 +212,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                       （{data.groups.filter((g) => g.notMovedPeople > 0).map((g) => `${g.label.join('')} ${g.notMovedPeople}人`).join('、')}）
                     </>
                   )}
-                  。ジャンプで自動的に動いた分は、動かしたことに数えていません。
+                  。
                 </li>
                 <li>比率が分からない人：{n.unknownPeople}人（5グループには含めていません）</li>
                 <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
@@ -224,7 +236,6 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               />
               <ul className="summary-notes">
                 <li>削除された投稿を含みます。</li>
-                <li>グループは、投稿した人の画面の比率で決めています（「参加者の画面の比率」と同じ分け方）。</li>
                 <li>比率が分からない人の投稿：チャット{n.unknownPosts.chat}件、ドキュメント{n.unknownPosts.doc}件（グラフには含めていません）</li>
                 <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>
               </ul>

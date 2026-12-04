@@ -139,27 +139,6 @@
   line-height: 1.7;
 }
 
-/* グループの基準（色見本つきの凡例）。広い画面では5つ横に並び、狭いと折り返す */
-.summary-group-legend {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
-  list-style: none;
-  margin: var(--space-lg) 0 0;
-  padding: 0;
-}
-.summary-group-legend li {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 6px;
-  align-items: center;
-  padding: 6px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-}
-.summary-group-legend__name { font-size: var(--font-size-sm); font-weight: 600; color: var(--text-primary); }
-.summary-group-legend__rule { grid-column: 2; font-size: var(--font-size-xs); color: var(--text-secondary); }
 
 .summary-footer {
   margin: 0;
@@ -210,6 +189,8 @@
 .bar-chart__tick,
 .bar-chart__unit { fill: var(--text-secondary); font-size: 11px; }
 .bar-chart__label { fill: var(--text-primary); font-size: 12px; }
+/* 名前の下の基準（例：（チャット90%以上））。名前より控えめにする */
+.bar-chart__label-note { fill: var(--text-secondary); font-size: 11px; }
 .bar-chart__value { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
 
 .bar-chart__hit { fill: transparent; cursor: default; outline: none; }
