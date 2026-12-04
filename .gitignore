@@ -137,3 +137,6 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# 負荷測定の結果（server/bench/run.js が書き出す）
+server/bench/results/
