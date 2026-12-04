@@ -57,4 +57,16 @@ function sanitizeUserAction(payload) {
   };
 }
 
-module.exports = { LIMITS, clipString, limitState, sanitizeUserAction };
+/**
+ * 届いた文書の更新データを Uint8Array にする。バイナリ（Buffer / Uint8Array / ArrayBuffer）で、
+ * 空でないときだけ受け付け、それ以外は null を返す。
+ * （バイナリ以外を new Uint8Array() に渡すと、{ length: 1e8 } のような小さなデータでも
+ *   巨大な配列が作られ、その間サーバー全体が止まってしまう）
+ */
+function toUpdateBytes(value) {
+  if (value instanceof Uint8Array) return value.byteLength > 0 ? value : null; // Buffer も含む
+  if (value instanceof ArrayBuffer) return value.byteLength > 0 ? new Uint8Array(value) : null;
+  return null;
+}
+
+module.exports = { LIMITS, clipString, limitState, sanitizeUserAction, toUpdateBytes };

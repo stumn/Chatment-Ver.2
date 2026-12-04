@@ -1,4 +1,5 @@
-const { sanitizeUserAction } = require('./lib/sanitize');
+const { sanitizeUserAction, toUpdateBytes } = require('./lib/sanitize');
+const { guardHandler } = require('./lib/socket-guard');
 const { RatioTracker } = require('./lib/ratio-tracker');
 const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
@@ -125,10 +126,13 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
   }
 
   io.on('connection', (socket) => {
+    // このソケットのイベントは、すべて guardHandler を通して受け取る
+    const on = (event, handler) => socket.on(event, guardHandler(socket, event, handler, saveSystemLog));
+
     console.log(`[WS] Client connected: ${socket.id}`);
     saveSystemLog('info', 'client-connected', { socketId: socket.id });
 
-    socket.on('login', async (payload) => {
+    on('login', async (payload) => {
       const { userName, attribute = '', ageGroup = '' } = payload || {};
       if (typeof userName !== 'string' || !userName.trim()) return;
       // 入室処理（join-doc）と並行して進むので、名前は最初に覚えておく
@@ -161,12 +165,13 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       }
     });
 
-    socket.on('join-doc', async (data) => {
+    on('join-doc', async (data) => {
       const docId = typeof data === 'string' ? data : data?.docId;
       const isAdmin = typeof data === 'object' ? !!data?.isAdmin : false;
 
       if (!docId) return;
 
+      let snapshotSent = false;
       try {
         const room = await Room.findOne({ docId });
         if (!room) {
@@ -205,14 +210,25 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
         // ルームの存在を確認済みなので、新しい文書なら初期ブロックもすぐ保存する
         const snapshot = await docs.getSnapshot(docId, { persistNew: true });
         socket.emit('sync-snapshot', snapshot);
-
-        await recordRoomMember(socket);
+        snapshotSent = true;
       } catch (err) {
         console.error(`[WS] Error sending snapshot for "${docId}":`, err.message);
         // 文書を読み込めなかったこと（データベースに一時的につながらない等）を本人に知らせる。
         // クライアントは「保存されていない可能性があります」と表示し、少し待ってから入り直す。
         socket.emit('sync-error', { code: 'load-failed' });
         await saveSystemLog('error', 'error', { socketId: socket.id, message: `Error sending snapshot: ${err.message}` }, socket.roomId, docId);
+      }
+
+      // 参加者の記録は、文書を送り終えてから別に行う。
+      // （以前は同じ try の中にあったため、ここだけが失敗しても「文書を読み込めなかった」と伝わり、
+      //   文書は届いているのにクライアントが入り直しを繰り返していた）
+      if (snapshotSent) {
+        try {
+          await recordRoomMember(socket);
+        } catch (err) {
+          console.error(`[WS] Failed to record room member for "${docId}":`, err.message);
+          await saveSystemLog('error', 'error', { socketId: socket.id, message: `Error recording room member: ${err.message}` }, socket.roomId, docId);
+        }
       }
 
       emitUserCount(docId);
@@ -223,10 +239,18 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       }
     });
 
-    socket.on('send-update', async (payload) => {
-      const { docId, update } = payload || {};
+    on('send-update', async (payload) => {
+      const { docId, update: rawUpdate } = payload || {};
       // 入室しているルームの文書にだけ書き込める
       if (!docId || docId !== socket.docId) return;
+      // 更新はバイナリだけを受け付ける。正しいクライアントは必ずバイナリを送るので、
+      // それ以外（{ length: 1e8 } のようなもの）は黙って捨てる。
+      // （以前はそのまま変換していたため、小さなデータ1つでサーバー全体が数秒止まった）
+      const update = toUpdateBytes(rawUpdate);
+      if (!update) {
+        console.warn(`[WS] Ignored non-binary update from ${socket.id} for "${docId}"`);
+        return;
+      }
       try {
         // 終了・非公開のルームには、管理者も含めて書き込めない。
         // 届いた変更は捨て、送ってきた本人に最新の状態を伝えて閲覧のみに切り替えてもらう。
@@ -244,7 +268,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       }
     });
 
-    socket.on('user-action', async (payload) => {
+    on('user-action', async (payload) => {
       if (!socket.docId) return;
       // 形や大きさがおかしいものは保存しない（ログが際限なく膨らまないように）
       const action = sanitizeUserAction(payload);
@@ -259,7 +283,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       });
     });
 
-    socket.on('ratioChange', (ratio) => {
+    on('ratioChange', (ratio) => {
       if (typeof ratio !== 'number' || isNaN(ratio)) return;
       if (socket.device === 'mobile') return; // スマホ表示では仕切りを使わない
       const clamped = Math.max(0, Math.min(1, ratio));
@@ -273,7 +297,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     });
 
     // 端末の種類（'desktop' | 'mobile'）。比率の記録に付ける
-    socket.on('client-device', (device) => {
+    on('client-device', (device) => {
       if (device !== 'desktop' && device !== 'mobile') return;
       const prev = socket.device;
       socket.device = device;
@@ -291,7 +315,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     });
 
     // スマホ版のタブ切り替え（'chat' | 'doc'）
-    socket.on('mobile-panel', (panel) => {
+    on('mobile-panel', (panel) => {
       if (panel !== 'chat' && panel !== 'doc') return;
       socket.mobilePanel = panel;
       if (socket.docId) queueMobilePanel(socket);
@@ -302,7 +326,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
 
     // ブロックの編集を始めた（入力欄に入った）。返事は本人にだけ返す。
     // occupied: true なら、ほかの人がそのブロックを編集中（誰かは伝えない）。
-    socket.on('edit-begin', (payload, ack) => {
+    on('edit-begin', (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       const blockId = payload?.blockId;
       if (!socket.docId || !isValidBlockId(blockId)) return reply({ occupied: false });
@@ -311,20 +335,20 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
 
     // 編集を続けている（入力やキー操作のたびに、間引いて届く）。
     // 先に編集していた人が離れたあとなら、ここで編集中を引き継ぐ。
-    socket.on('edit-active', (payload) => {
+    on('edit-active', (payload) => {
       const blockId = payload?.blockId;
       if (!socket.docId || !isValidBlockId(blockId)) return;
       editLocks.claim(socket.id, socket.docId, blockId);
     });
 
     // 編集を終えた（入力欄から離れた）
-    socket.on('edit-end', (payload) => {
+    on('edit-end', (payload) => {
       const blockId = payload?.blockId;
       if (!isValidBlockId(blockId)) return;
       editLocks.release(socket.id, blockId);
     });
 
-    socket.on('disconnect', async (reason) => {
+    on('disconnect', async (reason) => {
       console.log(`[WS] Client disconnected: ${socket.id}, reason: ${reason}`);
       // 接続が切れたら、編集中の記録はすぐ解除する
       editLocks.releaseAll(socket.id);
