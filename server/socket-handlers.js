@@ -21,7 +21,7 @@ function ratioRoomOf(docId) {
  *
  * deps:
  *   models: { User, Room, RoomMember }
- *   docs: { getSnapshot, applyUpdate } — 文書の読み込みと更新（snapshot-manager）
+ *   docs: { getSnapshot, applyUpdate, toUpdateBytes } — 文書の読み込みと更新（snapshot-manager）
  *   saveSystemLog, saveUserActionLog — ログの保存
  *
  * 戻り値は、REST API やスナップショットの自動検知から使う操作の一覧。
@@ -224,9 +224,17 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     });
 
     socket.on('send-update', async (payload) => {
-      const { docId, update } = payload || {};
+      const { docId, update: rawUpdate } = payload || {};
       // 入室しているルームの文書にだけ書き込める
       if (!docId || docId !== socket.docId) return;
+      // 更新はバイナリだけを受け付ける。正しいクライアントは必ずバイナリを送るので、
+      // それ以外（{ length: 1e8 } のようなもの）は黙って捨てる。
+      // （以前はそのまま変換していたため、小さなデータ1つでサーバー全体が数秒止まった）
+      const update = docs.toUpdateBytes(rawUpdate);
+      if (!update) {
+        console.warn(`[WS] Ignored non-binary update from ${socket.id} for "${docId}"`);
+        return;
+      }
       try {
         // 終了・非公開のルームには、管理者も含めて書き込めない。
         // 届いた変更は捨て、送ってきた本人に最新の状態を伝えて閲覧のみに切り替えてもらう。

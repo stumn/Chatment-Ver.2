@@ -81,8 +81,12 @@ async function shutdown(signal) {
   isShuttingDown = true;
   console.log(`[Server] ${signal} received. Saving pending snapshots...`);
   try {
-    await docs.flushAllSaves();
-    console.log('[Server] All snapshots saved.');
+    const unsaved = await docs.flushAllSaves();
+    if (unsaved.length > 0) {
+      console.error(`[Server] Could not save snapshots for: ${unsaved.join(', ')}`);
+    } else {
+      console.log('[Server] All snapshots saved.');
+    }
   } catch (err) {
     console.error('[Server] Failed to save snapshots on shutdown:', err.message);
   }
