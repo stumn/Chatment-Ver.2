@@ -133,7 +133,6 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
         isOpen={deleteTargetNode !== null}
         nodeWithIndex={deleteTargetNode}
         doc={doc}
-        currentUserId={userId}
         currentAuthorInfo={currentAuthorInfo}
         onClose={() => setDeleteTargetNode(null)}
         onAfterEdit={onAfterEdit}

@@ -704,7 +704,7 @@ export function updateDocContent(
   const currentAuthorUserId = (nodeMap.get('authorUserId') as string) || '';
   const currentSubAuthors = readSubAuthors(nodeMap);
 
-  let contentVal = nodeMap.get('content');
+  const contentVal = nodeMap.get('content');
   let loroText: LoroText;
 
   if (typeof contentVal === 'string') {

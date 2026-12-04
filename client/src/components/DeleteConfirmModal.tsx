@@ -10,7 +10,6 @@ interface DeleteConfirmModalProps {
   isOpen: boolean;
   nodeWithIndex: StreamNodeWithIndex | null;
   doc: LoroDoc | null;
-  currentUserId: string;
   currentAuthorInfo: AuthorInfo;
   onClose: () => void;
   onAfterEdit: () => void;
@@ -87,7 +86,6 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
   isOpen,
   nodeWithIndex,
   doc,
-  currentUserId,
   currentAuthorInfo,
   onClose,
   onAfterEdit,
