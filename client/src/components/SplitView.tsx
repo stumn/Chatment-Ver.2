@@ -1,5 +1,6 @@
 import React from 'react';
 import { Telomere } from './Telomere';
+import type { RatioEntry } from '../types';
 
 interface SplitViewProps {
   ratio: number;
@@ -8,7 +9,7 @@ interface SplitViewProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   docPanel: React.ReactNode;
   chatPanel: React.ReactNode;
-  ratios?: { id: string; ratio: number; docId: string; userName?: string }[];
+  ratios?: RatioEntry[];
   onSelectRatio: (ratio: number) => void;
   isDragging?: boolean;
 }

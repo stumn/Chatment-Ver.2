@@ -1,19 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { LoroDoc } from 'loro-crdt';
 import { createDoc, getAllNodes } from '../loro/schema';
-import {
-  initUndoManager,
-  setupUndoKeyBindings,
-  destroyUndoManager,
-  getUndoManager,
-  undo as loroUndo,
-  redo as loroRedo,
-  getNextUndoItem,
-  getNextRedoItem,
-  resolveTargetInfo,
-  type UndoRedoTargetInfo,
-} from '../loro/undo-manager';
+import { UndoHistory, resolveTargetInfo, type UndoRedoTargetInfo } from '../loro/undo-manager';
 import { loadSnapshot, createAutoSave } from '../loro/local-storage';
+import { LOCAL_KEYS, localStore } from '../utils/storage';
 import {
   initSyncClient,
   getSocketId,
@@ -22,7 +12,7 @@ import {
   type RoomStatus,
   type RoomError,
 } from '../loro/sync-client';
-import type { StreamNodeWithIndex } from '../types';
+import type { RatioEntry, StreamNodeWithIndex } from '../types';
 
 export function useLoroDoc(
   userName: string | null,
@@ -31,10 +21,11 @@ export function useLoroDoc(
   initialRoomStatus: RoomStatus = 'open',
 ) {
   const docRef = useRef<LoroDoc | null>(null);
+  const undoRef = useRef<UndoHistory | null>(null);
   const [nodes, setNodes] = useState<StreamNodeWithIndex[]>([]);
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [userCount, setUserCount] = useState<number>(0);
-  const [ratios, setRatios] = useState<{ id: string; ratio: number; docId: string; userName?: string }[]>([]);
+  const [ratios, setRatios] = useState<RatioEntry[]>([]);
   // ルームの状態。終了・非公開なら閲覧のみ（管理者も書き込めない）
   const [roomStatus, setRoomStatus] = useState<RoomStatus>(initialRoomStatus);
   const isReadOnly = roomStatus !== 'open';
@@ -54,15 +45,15 @@ export function useLoroDoc(
   const nodesRef = useRef<StreamNodeWithIndex[]>([]);
 
   const updateUndoRedoStatus = useCallback((customNodes?: StreamNodeWithIndex[]) => {
-    const um = getUndoManager();
+    const history = undoRef.current;
     const currentNodes = customNodes || nodesRef.current;
-    if (um) {
-      const u = um.canUndo();
-      const r = um.canRedo();
+    if (history) {
+      const u = history.canUndo();
+      const r = history.canRedo();
       setCanUndo(u);
       setCanRedo(r);
-      setNextUndoTarget(u ? resolveTargetInfo(getNextUndoItem(), currentNodes) : null);
-      setNextRedoTarget(r ? resolveTargetInfo(getNextRedoItem(), currentNodes) : null);
+      setNextUndoTarget(u ? resolveTargetInfo(history.nextUndoItem(), currentNodes) : null);
+      setNextRedoTarget(r ? resolveTargetInfo(history.nextRedoItem(), currentNodes) : null);
     } else {
       setCanUndo(false);
       setCanRedo(false);
@@ -105,9 +96,10 @@ export function useLoroDoc(
     }
 
     // 3. Init UndoManager
-    initUndoManager(doc);
+    const history = new UndoHistory(doc);
+    undoRef.current = history;
     // 閲覧のみのときは Ctrl+Z / Ctrl+Y でも文書を変えない
-    const cleanupKeys = setupUndoKeyBindings(() => !isReadOnlyRef.current);
+    const cleanupKeys = history.bindKeys(() => !isReadOnlyRef.current);
 
     // 4. Auto-save
     autoSaveRef.current = createAutoSave(docId, 500);
@@ -133,8 +125,8 @@ export function useLoroDoc(
       onConnectionChange: (state) => {
         setConnectionState(state);
         if (state === 'connected' && userName) {
-          const attribute = localStorage.getItem('compact-chatment-user-attribute') ?? '';
-          const ageGroup = localStorage.getItem('compact-chatment-user-age') ?? '';
+          const attribute = localStore.get(LOCAL_KEYS.userAttribute) ?? '';
+          const ageGroup = localStore.get(LOCAL_KEYS.userAge) ?? '';
           login(userName, attribute, ageGroup);
         }
       },
@@ -156,12 +148,24 @@ export function useLoroDoc(
       cleanupKeys();
       cleanupSync();
       unsubscribe();
-      destroyUndoManager();
+      undoRef.current = null;
       docRef.current = null;
       setIsReady(false);
       setUserCount(0);
     };
   }, [refreshNodes, docId, userName, isAdmin]);
+
+  /** 取り消し・やり直しを実行し、対象のブロックの情報を返す（閲覧のみのときは何もしない） */
+  const runHistory = useCallback((kind: 'undo' | 'redo') => {
+    const history = undoRef.current;
+    if (isReadOnlyRef.current || !history) return { success: false, target: null };
+    const nextItem = kind === 'undo' ? history.nextUndoItem() : history.nextRedoItem();
+    const targetInfo = resolveTargetInfo(nextItem, nodesRef.current);
+    const res = kind === 'undo' ? history.undo() : history.redo();
+    const updatedNodes = refreshNodes();
+    updateUndoRedoStatus(updatedNodes);
+    return { success: res.success, target: targetInfo };
+  }, [refreshNodes, updateUndoRedoStatus]);
 
   return {
     doc: docRef.current,
@@ -182,23 +186,7 @@ export function useLoroDoc(
     isReadOnly,
     roomError,
     hasSyncProblem,
-    undo: useCallback(() => {
-      if (isReadOnlyRef.current) return { success: false, target: null };
-      const nextItem = getNextUndoItem();
-      const targetInfo = resolveTargetInfo(nextItem, nodesRef.current);
-      const res = loroUndo();
-      const updatedNodes = refreshNodes();
-      updateUndoRedoStatus(updatedNodes);
-      return { success: res.success, target: targetInfo };
-    }, [refreshNodes, updateUndoRedoStatus]),
-    redo: useCallback(() => {
-      if (isReadOnlyRef.current) return { success: false, target: null };
-      const nextItem = getNextRedoItem();
-      const targetInfo = resolveTargetInfo(nextItem, nodesRef.current);
-      const res = loroRedo();
-      const updatedNodes = refreshNodes();
-      updateUndoRedoStatus(updatedNodes);
-      return { success: res.success, target: targetInfo };
-    }, [refreshNodes, updateUndoRedoStatus]),
+    undo: useCallback(() => runHistory('undo'), [runHistory]),
+    redo: useCallback(() => runHistory('redo'), [runHistory]),
   };
 }

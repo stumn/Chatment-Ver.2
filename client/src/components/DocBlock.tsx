@@ -13,6 +13,7 @@ import {
   getDocBgIntensity,
 } from '../utils/reactionUtils';
 import { useRoom } from '../contexts/RoomContext';
+import { blockDomId } from '../utils/blockDom';
 
 interface DocBlockProps {
   nodeWithIndex: StreamNodeWithIndex;
@@ -289,7 +290,7 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
       }}
       onMouseMove={readOnly ? undefined : handleBlockMouseMove}
       onMouseLeave={readOnly ? undefined : () => setIsPointerOnRight(false)}
-      id={`doc-block-${index}`}
+      id={blockDomId('doc', index)}
       // 並び替えのとき、行を見分けて元の位置からすべらせるのに使う（DocPanel の useFlipReorder）
       data-block-id={nodeWithIndex.id}
       onAnimationEnd={isEntering ? (e) => {

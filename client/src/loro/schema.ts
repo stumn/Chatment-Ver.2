@@ -1,6 +1,6 @@
 import { LoroDoc, LoroMovableList, LoroMap, LoroText, type Frontiers } from 'loro-crdt';
-import type { StreamNode, StreamNodeWithIndex, EmphasisLevel, AuthorInfo } from '../types';
-import { emitUserAction } from './sync-client';
+import type { StreamNodeWithIndex, EmphasisLevel, AuthorInfo } from '../types';
+import { emitUserAction } from './user-action';
 import { isSameAuthor } from '../utils/authorMatch';
 
 /** 空の AuthorInfo（空ブロック用） */
@@ -830,8 +830,32 @@ export function deleteDocNode(
   }
 }
 
+/** LoroMap の子マップ（reactions など）を素のオブジェクトにする。読めなければ空 */
+function readMapJSON<T>(loroMap: LoroMap, key: string): Record<string, T> {
+  try {
+    const child = loroMap.get(key) as LoroMap | null;
+    if (child && typeof child.toJSON === 'function') {
+      return child.toJSON() as Record<string, T>;
+    }
+  } catch {
+    // 読めないときは空として扱う
+  }
+  return {};
+}
+
+/** 本文を読む。LoroText ならその入れ物も返す（古いチャットは文字列のまま保存されている） */
+function readContent(loroMap: LoroMap): { content: string; loroText?: LoroText } {
+  const value = loroMap.get('content');
+  if (value && typeof value === 'object' && typeof (value as LoroText).toDelta === 'function') {
+    const loroText = value as LoroText;
+    return { content: loroText.toString(), loroText };
+  }
+  return { content: typeof value === 'string' ? value : '' };
+}
+
 /**
  * Get all nodes from the stream as plain data.
+ * チャット（chat）とドキュメント（doc）は同じ項目を持つ。それ以外の種類は読み飛ばす。
  */
 export function getAllNodes(doc: LoroDoc): StreamNodeWithIndex[] {
   const stream = getStream(doc);
@@ -843,97 +867,32 @@ export function getAllNodes(doc: LoroDoc): StreamNodeWithIndex[] {
     if (!loroMap) continue;
 
     const type = loroMap.get('type') as string;
-    const author = readAuthorInfo(loroMap);
+    if (type !== 'chat' && type !== 'doc') continue;
+
     const timestamp = (loroMap.get('timestamp') as number) || 0;
+    // blockId がない古いブロックは、位置から仮の ID を作る
+    const blockId = (loroMap.get('blockId') as string | undefined) || `${type}-${timestamp}-${i}`;
+    const { content, loroText } = readContent(loroMap);
 
-    if (type === 'chat') {
-      let contentVal = loroMap.get('content');
-      let contentStr = '';
-      let loroTextContainer: LoroText | undefined;
-
-      if (contentVal && typeof contentVal === 'object' && typeof (contentVal as any).toDelta === 'function') {
-        loroTextContainer = contentVal as LoroText;
-        contentStr = loroTextContainer.toString();
-      } else {
-        contentStr = (contentVal as string) || '';
-      }
-
-      let reactions: Record<string, string> = {};
-      try {
-        const reactionsMap = loroMap.get('reactions') as LoroMap | null;
-        if (reactionsMap && typeof reactionsMap.toJSON === 'function') {
-          reactions = reactionsMap.toJSON() as Record<string, string>;
-        }
-      } catch {
-        reactions = {};
-      }
-
-      let emojiReactions: Record<string, boolean> = {};
-      try {
-        const emojiMap = loroMap.get('emojiReactions') as LoroMap | null;
-        if (emojiMap && typeof emojiMap.toJSON === 'function') {
-          emojiReactions = emojiMap.toJSON() as Record<string, boolean>;
-        }
-      } catch {
-        emojiReactions = {};
-      }
-
-      let id = loroMap.get('blockId') as string | undefined;
-      if (!id) {
-        id = `chat-${timestamp}-${i}`;
-      }
-      const heading = loroMap.get('heading') as 'h1' | null | undefined;
-      const emphasis = (loroMap.get('emphasis') as number) || 0;
-      const indent = loroMap.get('indent') as number | undefined;
-      const subAuthors = readSubAuthors(loroMap);
-
-      nodes.push({
-        node: { type: 'chat', content: contentStr, blockId: id, author, timestamp, reactions, emojiReactions, emphasis: emphasis as any, heading, indent, subAuthors },
-        id,
-        index: i,
-        loroMap,
-        loroText: loroTextContainer,
-      });
-    } else if (type === 'doc') {
-      const loroText = loroMap.get('content') as LoroText;
-      let blockId = (loroMap.get('blockId') as string) || '';
-      if (!blockId) {
-        blockId = `doc-${timestamp}-${i}`;
-      }
-      const content = loroText ? loroText.toString() : '';
-      const emphasis = (loroMap.get('emphasis') as number) || 0;
-      const heading = loroMap.get('heading') as 'h1' | null | undefined;
-      const indent = loroMap.get('indent') as number | undefined;
-      const subAuthors = readSubAuthors(loroMap);
-
-      let reactions: Record<string, string> = {};
-      try {
-        const reactionsMap = loroMap.get('reactions') as LoroMap | null;
-        if (reactionsMap && typeof reactionsMap.toJSON === 'function') {
-          reactions = reactionsMap.toJSON() as Record<string, string>;
-        }
-      } catch {
-        // no reactions
-      }
-
-      let emojiReactions: Record<string, boolean> = {};
-      try {
-        const emojiMap = loroMap.get('emojiReactions') as LoroMap | null;
-        if (emojiMap && typeof emojiMap.toJSON === 'function') {
-          emojiReactions = emojiMap.toJSON() as Record<string, boolean>;
-        }
-      } catch {
-        // no emojiReactions
-      }
-
-      nodes.push({
-        node: { type: 'doc', content, blockId, author, timestamp, reactions, emojiReactions, emphasis: emphasis as any, heading, indent, subAuthors },
-        id: blockId,
-        index: i,
-        loroMap,
-        loroText,
-      });
-    }
+    nodes.push({
+      node: {
+        type,
+        content,
+        blockId,
+        author: readAuthorInfo(loroMap),
+        timestamp,
+        reactions: readMapJSON<string>(loroMap, 'reactions'),
+        emojiReactions: readMapJSON<boolean>(loroMap, 'emojiReactions'),
+        emphasis: ((loroMap.get('emphasis') as number) || 0) as EmphasisLevel,
+        heading: loroMap.get('heading') as 'h1' | null | undefined,
+        indent: loroMap.get('indent') as number | undefined,
+        subAuthors: readSubAuthors(loroMap),
+      },
+      id: blockId,
+      index: i,
+      loroMap,
+      loroText,
+    });
   }
 
   return nodes;

@@ -1,110 +1,12 @@
-const { User, Room, RoomMember } = require('./db');
-const { getSnapshot, applyUpdate } = require('./snapshot-manager');
-const { groupIndexOfRatio } = require('./summary');
+const { sanitizeUserAction } = require('./lib/sanitize');
+const { RatioTracker } = require('./lib/ratio-tracker');
+const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
+const { createRatioStateLogger } = require('./lib/ratio-state-log');
 
-// docId -> ルームの状態（'open' | 'closed' | 'hidden'）
-// 書き込みのたびにデータベースへ問い合わせないよう、メモリに覚えておく。
-// 状態を変えるのは管理画面の API だけなので、そこで setRoomStatus を呼んで更新する。
-const roomStatusCache = new Map();
-
-async function getRoomStatus(docId) {
-  const cached = roomStatusCache.get(docId);
-  if (cached) return cached;
-  const room = await Room.findOne({ docId }).select('status');
-  const status = room ? room.status : null;
-  if (status) roomStatusCache.set(docId, status);
-  return status;
-}
-
-/**
- * ルームの参加者情報を記録する（ログインと入室の両方がそろった時点で呼ぶ）。
- * 属性・年代はルームごとに保存するので、別のルームの同じ名前の人に上書きされない。
- */
-async function recordRoomMember(socket) {
-  const { docId, roomId, userName } = socket;
-  if (!docId || !userName) return;
-  const now = new Date();
-
-  const set = { roomId, lastSeenAt: now };
-  if (socket.userAttribute) set.attribute = socket.userAttribute;
-  if (socket.userAgeGroup) set.ageGroup = socket.userAgeGroup;
-  const upsertMember = () => RoomMember.updateOne(
-    { docId, userName },
-    { $set: set, $setOnInsert: { joinedAt: now } },
-    { upsert: true }
-  );
-  try {
-    await upsertMember();
-  } catch (err) {
-    // 同時に2回登録しようとした場合は一意制約で片方が失敗するので、もう一度だけ試す
-    if (err && err.code === 11000) await upsertMember();
-    else throw err;
-  }
-
-  // 入室確認（同じ名前の人がいるか）で使うルームの参加者名一覧
-  await Room.updateOne({ docId }, { $addToSet: { userIds: userName } });
-  // ニックネームごとの入室履歴（同じルームは1回だけ記録する）
-  await User.updateOne(
-    { userName, 'rooms.docId': { $ne: docId } },
-    { $push: { rooms: { roomId, docId, joinedAt: now } } }
-  );
-}
-
-// ─── 仕切り位置の集計・配信設定 ───
-const NUM_BANDS = 20; // 帯の数（1つの帯が5%）。丸（Telomere）・サマリーと同じ
+/** 仕切りの位置の配信は、この間隔に1回まで */
 const EMIT_INTERVAL_MS = 500;
+/** 接続が切れてから、この時間は丸の集計に残す（すぐ戻ってくる人のため） */
 const DISCONNECT_GRACE_PERIOD_MS = 10000;
-// 比率の記録（ratio-state）は、この時間だけ動かなかったら保存する
-const RATIO_STATE_IDLE_MS = 1000;
-
-// socketId -> { ratio: number, docId: string, disconnectTimer?: NodeJS.Timeout }
-const ratioMemory = new Map();
-// docId -> { timer: NodeJS.Timeout | null }
-const roomThrottleMap = new Map();
-
-/** 20の帯ごとの人数。スナップショット（getLiveDistribution）で使う。ブラウザへは配らない */
-function getBandCounts(docId) {
-  const bands = new Array(NUM_BANDS).fill(0);
-  for (const item of ratioMemory.values()) {
-    if (item.docId === docId && typeof item.ratio === 'number') {
-      const clamped = Math.max(0, Math.min(1, item.ratio));
-      const bandIndex = Math.min(NUM_BANDS - 1, Math.floor(clamped * NUM_BANDS));
-      bands[bandIndex]++;
-    }
-  }
-  return bands;
-}
-
-/**
- * 今の分布（スナップショット用）。丸の共有と同じ人たち（PC表示の人）を数える。
- * bands: 20の帯ごとの人数、groups: 5グループごとの人数
- */
-function getLiveDistribution(docId) {
-  const groups = [0, 0, 0, 0, 0];
-  for (const item of ratioMemory.values()) {
-    if (item.docId === docId && typeof item.ratio === 'number') {
-      groups[groupIndexOfRatio(Math.max(0, Math.min(1, item.ratio)))]++;
-    }
-  }
-  return { bands: getBandCounts(docId), groups };
-}
-
-/** 仕切りの位置の記録があるルームの一覧 */
-function listRatioDocIds() {
-  const ids = new Set();
-  for (const item of ratioMemory.values()) if (item.docId) ids.add(item.docId);
-  return [...ids];
-}
-
-function getRatios(docId) {
-  const ratios = [];
-  for (const [id, item] of ratioMemory.entries()) {
-    if (item.docId === docId && typeof item.ratio === 'number') {
-      ratios.push({ id, ratio: item.ratio, docId });
-    }
-  }
-  return ratios;
-}
 
 /**
  * 仕切りの情報（丸の位置）を受け取るグループの名前。
@@ -115,175 +17,111 @@ function ratioRoomOf(docId) {
 }
 
 /**
- * ルーム全員の仕切りの位置を配る（0.5秒に1回まで）。
- * 帯ごとの人数への集計はブラウザ側（Telomere）でするので、ここでは位置の一覧だけを送る。
+ * Socket.IO の処理を登録する。
+ *
+ * deps:
+ *   models: { User, Room, RoomMember }
+ *   docs: { getSnapshot, applyUpdate } — 文書の読み込みと更新（snapshot-manager）
+ *   saveSystemLog, saveUserActionLog — ログの保存
+ *
+ * 戻り値は、REST API やスナップショットの自動検知から使う操作の一覧。
  */
-function scheduleEmitRatios(io, docId) {
-  if (!docId) return;
-  let throttle = roomThrottleMap.get(docId);
-  if (!throttle) {
-    throttle = { timer: null };
-    roomThrottleMap.set(docId, throttle);
+function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActionLog }) {
+  const { User, Room, RoomMember } = models;
+  const ratios = new RatioTracker();
+  const editLocks = new EditLockRegistry();
+  const ratioStateLog = createRatioStateLogger(saveUserActionLog);
+
+  // ─── ルームの状態のキャッシュ ───
+  // docId -> 'open' | 'closed' | 'hidden'
+  // 書き込みのたびにデータベースへ問い合わせないよう、メモリに覚えておく。
+  // 状態を変えるのは管理画面の API だけなので、そこで setRoomStatus を呼んで更新する。
+  const roomStatusCache = new Map();
+
+  async function getRoomStatus(docId) {
+    const cached = roomStatusCache.get(docId);
+    if (cached) return cached;
+    const room = await Room.findOne({ docId }).select('status');
+    const status = room ? room.status : null;
+    if (status) roomStatusCache.set(docId, status);
+    return status;
   }
 
-  const broadcast = () => {
-    io.in(ratioRoomOf(docId)).emit('ratioChange', getRatios(docId));
-  };
+  // ─── 仕切りの位置の配信（0.5秒に1回まで） ───
+  // docId -> タイマー（配信の間引き中）
+  const emitTimers = new Map();
 
-  if (!throttle.timer) {
+  /**
+   * ルーム全員の仕切りの位置を配る。
+   * 帯ごとの人数への集計はブラウザ側（Telomere）でするので、ここでは位置の一覧だけを送る。
+   */
+  function scheduleEmitRatios(docId) {
+    if (!docId || emitTimers.has(docId)) return;
+    const broadcast = () => io.in(ratioRoomOf(docId)).emit('ratioChange', ratios.ratios(docId));
     broadcast();
-    throttle.timer = setTimeout(() => {
-      throttle.timer = null;
+    emitTimers.set(docId, setTimeout(() => {
+      emitTimers.delete(docId);
       broadcast();
-    }, EMIT_INTERVAL_MS);
-  }
-}
-
-// ─── 編集中のブロック ───
-// 「誰がどのブロックを編集中か」はサーバーだけが知っていればよく、ほかの参加者には一切配らない。
-// 同じブロックを編集しようとした本人にだけ、「ほかの人が編集中かどうか」を返事する。
-// （周りに編集中であることを見せないための設計。カーソル表示などはしない）
-const EDIT_IDLE_MS = 60 * 1000; // この時間、操作がなければ編集中を解除したとみなす
-const MAX_BLOCK_ID_LENGTH = 200;
-// docId -> Map(blockId -> { socketId, lastActive })
-const editingBlocks = new Map();
-
-function isValidBlockId(blockId) {
-  return typeof blockId === 'string' && blockId.length > 0 && blockId.length <= MAX_BLOCK_ID_LENGTH;
-}
-
-/** ほかの人が、操作が途切れずに編集中か */
-function isHeldByOther(entry, socketId, now) {
-  return !!entry && entry.socketId !== socketId && now - entry.lastActive <= EDIT_IDLE_MS;
-}
-
-/** このソケットが押さえている編集中の記録を解除する（exceptBlockId 以外） */
-function releaseEditing(socket, exceptBlockId = null) {
-  if (!socket.editingBlockIds || !socket.editingDocId) return;
-  const map = editingBlocks.get(socket.editingDocId);
-  for (const blockId of socket.editingBlockIds) {
-    if (blockId === exceptBlockId) continue;
-    if (map && map.get(blockId)?.socketId === socket.id) map.delete(blockId);
-    socket.editingBlockIds.delete(blockId);
-  }
-  if (map && map.size === 0) editingBlocks.delete(socket.editingDocId);
-}
-
-/**
- * ブロックの編集中を記録する。ほかの人が編集中なら記録せず false を返す。
- * 1人が同時に編集するのは1ブロックだけなので、ほかに押さえていたブロックは解除する。
- */
-function claimEditing(socket, blockId) {
-  const docId = socket.docId;
-  if (socket.editingDocId && socket.editingDocId !== docId) releaseEditing(socket);
-  const now = Date.now();
-  if (isHeldByOther(editingBlocks.get(docId)?.get(blockId), socket.id, now)) return false;
-  // 先に、ほかに押さえていたブロックを解除する。
-  // （解除で記録が空になると入れ物ごと片付けられるので、入れ物はそのあとで取り出す）
-  releaseEditing(socket, blockId);
-  let map = editingBlocks.get(docId);
-  if (!map) {
-    map = new Map();
-    editingBlocks.set(docId, map);
-  }
-  map.set(blockId, { socketId: socket.id, lastActive: now });
-  socket.editingDocId = docId;
-  socket.editingBlockIds = socket.editingBlockIds || new Set();
-  socket.editingBlockIds.add(blockId);
-  return true;
-}
-
-function registerSocketHandlers(io, helpers) {
-  const { saveSystemLog, saveUserActionLog } = helpers;
-
-  // ─── 比率の記録（ratio-state） ───
-  // サマリー画面で「1人が どの画面配分で どれだけ過ごしたか」を出すための記録。
-  // 共有（ratioChange の配信）とは別に、変化が落ち着いた値だけを UserActionLog に残す。
-  // after: { ratio: ドキュメント側の割合, chatRatio: チャット側の割合, device, panel? }
-
-  /** 記録したい状態を受け取る。最初の1件はすぐ、以降は1秒動かなかったら保存する */
-  function queueRatioState(socket, state) {
-    if (!socket.ratioLog) {
-      socket.ratioLog = { pending: null, timer: null, lastSavedKey: null, hasSaved: false };
-    }
-    const log = socket.ratioLog;
-    // 時刻は「その比率になった瞬間」を使う（保存の遅れを含めない）
-    log.pending = { ...state, at: new Date() };
-    if (log.timer) clearTimeout(log.timer);
-    const delay = log.hasSaved ? RATIO_STATE_IDLE_MS : 0;
-    log.timer = setTimeout(() => {
-      log.timer = null;
-      flushRatioState(socket);
-    }, delay);
+    }, EMIT_INTERVAL_MS));
   }
 
-  /** 保留中の状態を保存する。名前か部屋がまだ分からないときは保留のまま（ログイン・入室の完了時に再度呼ぶ） */
-  function flushRatioState(socket) {
-    const log = socket.ratioLog;
-    if (!log || !log.pending) return;
-    if (!socket.docId || !socket.userName) return;
-
-    const p = log.pending;
-    log.pending = null;
-    const key = `${p.device}:${p.ratio}:${p.panel || ''}`;
-    if (key === log.lastSavedKey) return; // 同じ状態を続けて保存しない
-    log.lastSavedKey = key;
-    log.hasSaved = true;
-
-    const after = {
-      ratio: p.ratio,
-      chatRatio: Number((1 - p.ratio).toFixed(3)),
-      device: p.device,
-      ...(p.panel ? { panel: p.panel } : {}),
-    };
-    saveUserActionLog({
-      docId: socket.docId,
-      roomId: socket.roomId || null,
-      type: 'ratio-state',
-      author: socket.userName,
-      userAttribute: socket.userAttribute || '',
-      userAgeGroup: socket.userAgeGroup || '',
-      actionDetails: p.panel
-        ? `表示を${p.panel === 'chat' ? 'チャット' : 'ドキュメント'}に切り替え (${p.device})`
-        : `画面比率 ドキュメント${Math.round(p.ratio * 100)}% (${p.device})`,
-      before: null,
-      after,
-      timestamp: p.at,
-    });
+  function emitUserCount(docId) {
+    const count = io.sockets.adapter.rooms.get(docId)?.size || 0;
+    io.in(docId).emit('user-count', count);
   }
 
   /** 仕切りの比率を共有用メモリに反映し、配信と記録をする */
   function applyRatio(socket, clamped) {
-    const existing = ratioMemory.get(socket.id);
-    if (existing) {
-      if (existing.disconnectTimer) {
-        clearTimeout(existing.disconnectTimer);
-        existing.disconnectTimer = null;
-      }
-      existing.ratio = clamped;
-    } else {
-      ratioMemory.set(socket.id, {
-        ratio: clamped,
-        docId: socket.docId,
-        disconnectTimer: null
-      });
-    }
-    scheduleEmitRatios(io, socket.docId);
-
+    ratios.set(socket.id, socket.docId, clamped);
+    scheduleEmitRatios(socket.docId);
     // スマホは仕切りを使わないので、タブ切り替え（mobile-panel）のほうで記録する
     if (socket.device !== 'mobile') {
-      queueRatioState(socket, { ratio: Number(clamped.toFixed(3)), device: socket.device || 'unknown' });
+      ratioStateLog.queue(socket, { ratio: Number(clamped.toFixed(3)), device: socket.device || 'unknown' });
     }
   }
 
   /** スマホのタブ状態を記録する（チャット=比率0、ドキュメント=比率1として扱う） */
   function queueMobilePanel(socket) {
     if (socket.device !== 'mobile' || !socket.mobilePanel) return;
-    queueRatioState(socket, {
+    ratioStateLog.queue(socket, {
       ratio: socket.mobilePanel === 'doc' ? 1 : 0,
       device: 'mobile',
       panel: socket.mobilePanel,
     });
+  }
+
+  /**
+   * ルームの参加者情報を記録する（ログインと入室の両方がそろった時点で呼ぶ）。
+   * 属性・年代はルームごとに保存するので、別のルームの同じ名前の人に上書きされない。
+   */
+  async function recordRoomMember(socket) {
+    const { docId, roomId, userName } = socket;
+    if (!docId || !userName) return;
+    const now = new Date();
+
+    const set = { roomId, lastSeenAt: now };
+    if (socket.userAttribute) set.attribute = socket.userAttribute;
+    if (socket.userAgeGroup) set.ageGroup = socket.userAgeGroup;
+    const upsertMember = () => RoomMember.updateOne(
+      { docId, userName },
+      { $set: set, $setOnInsert: { joinedAt: now } },
+      { upsert: true }
+    );
+    try {
+      await upsertMember();
+    } catch (err) {
+      // 同時に2回登録しようとした場合は一意制約で片方が失敗するので、もう一度だけ試す
+      if (err && err.code === 11000) await upsertMember();
+      else throw err;
+    }
+
+    // 入室確認（同じ名前の人がいるか）で使うルームの参加者名一覧
+    await Room.updateOne({ docId }, { $addToSet: { userIds: userName } });
+    // ニックネームごとの入室履歴（同じルームは1回だけ記録する）
+    await User.updateOne(
+      { userName, 'rooms.docId': { $ne: docId } },
+      { $push: { rooms: { roomId, docId, joinedAt: now } } }
+    );
   }
 
   io.on('connection', (socket) => {
@@ -306,7 +144,7 @@ function registerSocketHandlers(io, helpers) {
         const isNew = result.upsertedCount > 0;
         socket.emit('login-ack', { userName });
         // 名前が分かる前に届いていた比率を、ここで記録する
-        flushRatioState(socket);
+        ratioStateLog.flush(socket);
 
         await saveSystemLog(
           'info',
@@ -365,7 +203,7 @@ function registerSocketHandlers(io, helpers) {
         );
 
         // ルームの存在を確認済みなので、新しい文書なら初期ブロックもすぐ保存する
-        const snapshot = await getSnapshot(docId, { persistNew: true });
+        const snapshot = await docs.getSnapshot(docId, { persistNew: true });
         socket.emit('sync-snapshot', snapshot);
 
         await recordRoomMember(socket);
@@ -377,12 +215,11 @@ function registerSocketHandlers(io, helpers) {
         await saveSystemLog('error', 'error', { socketId: socket.id, message: `Error sending snapshot: ${err.message}` }, socket.roomId, docId);
       }
 
-      const count = io.sockets.adapter.rooms.get(docId)?.size || 0;
-      io.in(docId).emit('user-count', count);
+      emitUserCount(docId);
 
       // 入室時に、今の仕切りの位置の一覧を送る（スマホ表示の人には送らない）
       if (socket.device !== 'mobile') {
-        socket.emit('ratioChange', getRatios(docId));
+        socket.emit('ratioChange', ratios.ratios(docId));
       }
     });
 
@@ -398,11 +235,7 @@ function registerSocketHandlers(io, helpers) {
           socket.emit('room-status', status || 'hidden');
           return;
         }
-        await applyUpdate(docId, update, {
-          roomId: socket.roomId,
-          userAttribute: socket.userAttribute || '',
-          userAgeGroup: socket.userAgeGroup || '',
-        });
+        await docs.applyUpdate(docId, update);
         socket.to(docId).emit('receive-update', update);
       } catch (err) {
         console.error(`[WS] Error applying update for "${docId}":`, err.message);
@@ -413,23 +246,17 @@ function registerSocketHandlers(io, helpers) {
 
     socket.on('user-action', async (payload) => {
       if (!socket.docId) return;
-      try {
-        await saveUserActionLog({
-          docId: socket.docId,
-          roomId: socket.roomId || null,
-          type: payload.type || 'unknown',
-          author: socket.userName || 'unknown',
-          userAttribute: socket.userAttribute || '',
-          userAgeGroup: socket.userAgeGroup || '',
-          targetId: payload.targetId,
-          contentPreview: payload.contentPreview,
-          actionDetails: payload.actionDetails,
-          before: payload.before ?? null,
-          after: payload.after ?? null,
-        });
-      } catch (err) {
-        console.error('[WS] Failed to save user action log:', err.message);
-      }
+      // 形や大きさがおかしいものは保存しない（ログが際限なく膨らまないように）
+      const action = sanitizeUserAction(payload);
+      if (!action) return;
+      await saveUserActionLog({
+        docId: socket.docId,
+        roomId: socket.roomId || null,
+        author: socket.userName || 'unknown',
+        userAttribute: socket.userAttribute || '',
+        userAgeGroup: socket.userAgeGroup || '',
+        ...action,
+      });
     });
 
     socket.on('ratioChange', (ratio) => {
@@ -438,7 +265,7 @@ function registerSocketHandlers(io, helpers) {
       const clamped = Math.max(0, Math.min(1, ratio));
       if (!socket.docId) {
         // 接続直後は join-doc の処理（DB確認）が終わる前に届くことがある。
-        // 以前はここで捨てていたが、入室完了時に反映するため覚えておく。
+        // 入室完了時に反映するため覚えておく。
         socket.ratioBeforeJoin = clamped;
         return;
       }
@@ -454,13 +281,12 @@ function registerSocketHandlers(io, helpers) {
         // 仕切りを使わない画面になった：配信グループから外し、自分の丸も集計から消す
         socket.ratioBeforeJoin = null;
         if (socket.docId) socket.leave(ratioRoomOf(socket.docId));
-        if (ratioMemory.delete(socket.id) && socket.docId) {
-          scheduleEmitRatios(io, socket.docId);
-        }
+        const removedFrom = ratios.delete(socket.id);
+        if (removedFrom) scheduleEmitRatios(removedFrom);
       } else if (prev === 'mobile' && socket.docId) {
         // スマホ表示からPC表示に戻った：配信グループに入り、今の丸の位置を受け取る
         socket.join(ratioRoomOf(socket.docId));
-        socket.emit('ratioChange', getRatios(socket.docId));
+        socket.emit('ratioChange', ratios.ratios(socket.docId));
       }
     });
 
@@ -471,13 +297,16 @@ function registerSocketHandlers(io, helpers) {
       if (socket.docId) queueMobilePanel(socket);
     });
 
+    // ─── 編集中のブロック ───
+    // 周りに編集中であることを見せないための設計。カーソル表示などはしない。
+
     // ブロックの編集を始めた（入力欄に入った）。返事は本人にだけ返す。
     // occupied: true なら、ほかの人がそのブロックを編集中（誰かは伝えない）。
     socket.on('edit-begin', (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       const blockId = payload?.blockId;
       if (!socket.docId || !isValidBlockId(blockId)) return reply({ occupied: false });
-      reply({ occupied: !claimEditing(socket, blockId) });
+      reply({ occupied: !editLocks.claim(socket.id, socket.docId, blockId) });
     });
 
     // 編集を続けている（入力やキー操作のたびに、間引いて届く）。
@@ -485,46 +314,28 @@ function registerSocketHandlers(io, helpers) {
     socket.on('edit-active', (payload) => {
       const blockId = payload?.blockId;
       if (!socket.docId || !isValidBlockId(blockId)) return;
-      claimEditing(socket, blockId);
+      editLocks.claim(socket.id, socket.docId, blockId);
     });
 
     // 編集を終えた（入力欄から離れた）
     socket.on('edit-end', (payload) => {
       const blockId = payload?.blockId;
-      if (!isValidBlockId(blockId) || !socket.editingBlockIds?.has(blockId)) return;
-      const map = editingBlocks.get(socket.editingDocId);
-      if (map && map.get(blockId)?.socketId === socket.id) map.delete(blockId);
-      socket.editingBlockIds.delete(blockId);
-      if (map && map.size === 0) editingBlocks.delete(socket.editingDocId);
+      if (!isValidBlockId(blockId)) return;
+      editLocks.release(socket.id, blockId);
     });
 
     socket.on('disconnect', async (reason) => {
       console.log(`[WS] Client disconnected: ${socket.id}, reason: ${reason}`);
       // 接続が切れたら、編集中の記録はすぐ解除する
-      releaseEditing(socket);
+      editLocks.releaseAll(socket.id);
       // 1秒待ちの途中で切れた場合も、最後の比率を取りこぼさないよう保存する
-      if (socket.ratioLog?.timer) {
-        clearTimeout(socket.ratioLog.timer);
-        socket.ratioLog.timer = null;
-      }
-      flushRatioState(socket);
+      ratioStateLog.flushNow(socket);
       await saveSystemLog('info', 'disconnect', { socketId: socket.id, userName: socket.userName, reason }, socket.roomId, socket.docId);
 
-      const entry = ratioMemory.get(socket.id);
-      if (entry) {
-        // 接続切断後、10秒間の猶予を経て集計から除外
-        entry.disconnectTimer = setTimeout(() => {
-          ratioMemory.delete(socket.id);
-          if (entry.docId) {
-            scheduleEmitRatios(io, entry.docId);
-          }
-        }, DISCONNECT_GRACE_PERIOD_MS);
-      }
+      // 接続切断後、猶予を経て丸の集計から除外する
+      ratios.scheduleRemoval(socket.id, DISCONNECT_GRACE_PERIOD_MS, scheduleEmitRatios);
 
-      if (socket.docId) {
-        const count = io.sockets.adapter.rooms.get(socket.docId)?.size || 0;
-        io.in(socket.docId).emit('user-count', count);
-      }
+      if (socket.docId) emitUserCount(socket.docId);
     });
   });
 
@@ -534,7 +345,13 @@ function registerSocketHandlers(io, helpers) {
       roomStatusCache.set(docId, status);
       io.in(docId).emit('room-status', status);
     },
+    /** 今の仕切りの分布（スナップショット用） */
+    getLiveDistribution: (docId) => ratios.distribution(docId),
+    /** 仕切りの位置の記録があるルームの一覧 */
+    listRatioDocIds: () => ratios.docIds(),
+    /** 接続中の人がいるか（使われていない文書をメモリから外す判定に使う） */
+    isDocInUse: (docId) => (io.sockets.adapter.rooms.get(docId)?.size || 0) > 0,
   };
 }
 
-module.exports = { registerSocketHandlers, getLiveDistribution, listRatioDocIds };
+module.exports = { registerSocketHandlers, ratioRoomOf };

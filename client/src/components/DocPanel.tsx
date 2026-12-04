@@ -5,6 +5,7 @@ import type { StreamNodeWithIndex, AuthorInfo } from '../types';
 import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
 import { computeMovePlan } from '../loro/schema';
+import { blockDomId } from '../utils/blockDom';
 
 interface DocPanelProps {
   nodes: StreamNodeWithIndex[];
@@ -70,7 +71,7 @@ export const DocPanel: React.FC<DocPanelProps> = ({
   const [groupFrame, setGroupFrame] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
 
   const getBlockEl = useCallback(
-    (index: number) => paperRef.current?.querySelector<HTMLElement>(`#doc-block-${index}`) ?? null,
+    (index: number) => paperRef.current?.querySelector<HTMLElement>(`#${blockDomId('doc', index)}`) ?? null,
     []
   );
 

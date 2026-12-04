@@ -1,0 +1,60 @@
+/**
+ * ブラウザから届いた値を、データベースに保存できる形・大きさにそろえる。
+ * 通常の操作では削られない大きさを上限にしている（悪意のある送信や不具合でログが膨らまないように）。
+ */
+
+const LIMITS = {
+  TYPE: 64,
+  TARGET_ID: 200,
+  CONTENT_PREVIEW: 500,
+  ACTION_DETAILS: 2000,
+  // before / after は編集前後のブロック全文が入るので大きめにする
+  STATE_BYTES: 20 * 1024,
+};
+
+const ACTION_TYPE_PATTERN = /^[A-Za-z0-9:_-]+$/;
+
+/** 文字列なら上限の長さまでに切り、文字列でなければ undefined */
+function clipString(value, max) {
+  if (typeof value !== 'string') return undefined;
+  return value.length > max ? value.slice(0, max) : value;
+}
+
+/**
+ * before / after（形は自由）を、JSONにしたときの大きさで制限する。
+ * 上限を超えたものは、先頭だけを残した印つきの値に置き換える。
+ */
+function limitState(value, maxBytes = LIMITS.STATE_BYTES) {
+  if (value === undefined || value === null) return null;
+  let json;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    return { invalid: true };
+  }
+  if (json === undefined) return null;
+  const size = Buffer.byteLength(json, 'utf8');
+  if (size <= maxBytes) return value;
+  return { truncated: true, size, preview: json.slice(0, Math.floor(maxBytes / 4)) };
+}
+
+/**
+ * user-action で届いた内容を検証する。保存してよい形なら整えた値を、だめなら null を返す。
+ */
+function sanitizeUserAction(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const type = payload.type;
+  if (typeof type !== 'string' || type.length === 0 || type.length > LIMITS.TYPE || !ACTION_TYPE_PATTERN.test(type)) {
+    return null;
+  }
+  return {
+    type,
+    targetId: clipString(payload.targetId, LIMITS.TARGET_ID),
+    contentPreview: clipString(payload.contentPreview, LIMITS.CONTENT_PREVIEW),
+    actionDetails: clipString(payload.actionDetails, LIMITS.ACTION_DETAILS),
+    before: limitState(payload.before),
+    after: limitState(payload.after),
+  };
+}
+
+module.exports = { LIMITS, clipString, limitState, sanitizeUserAction };

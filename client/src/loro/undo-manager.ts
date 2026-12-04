@@ -1,5 +1,6 @@
 import { LoroDoc, UndoManager, LoroEventBatch } from 'loro-crdt';
 import type { StreamNodeWithIndex } from '../types';
+import { blockDomId } from '../utils/blockDom';
 
 export interface UndoStackItem {
   counterRange: { start: number; end: number };
@@ -12,12 +13,6 @@ export interface UndoStackItem {
   timestamp: number;
   mergeCount: number;
 }
-
-let undoManagerInstance: UndoManager | null = null;
-
-const undoStack: UndoStackItem[] = [];
-const redoStack: UndoStackItem[] = [];
-let lastPopped: { source: 'undo' | 'redo'; item: UndoStackItem } | null = null;
 
 /**
  * コミットメッセージから操作内容と対象ブロックIDを解析
@@ -144,193 +139,160 @@ function extractBlockIdFromEvent(doc: LoroDoc, event?: LoroEventBatch): string |
 }
 
 /**
- * Initialize the UndoManager for the given LoroDoc.
- * Excludes remote sync operations from the undo stack.
+ * 1つの文書の取り消し・やり直しの履歴。
+ * Loro の UndoManager に加えて、「次に取り消す・やり直す操作は何か」を表示するための
+ * スタック（UndoStackItem）を自前で持つ。リモートからの同期操作は履歴に含めない。
+ *
+ * 以前はモジュール全体で1つだけの状態として持っていたが、文書ごとに作って破棄できるようにした。
  */
-export function initUndoManager(doc: LoroDoc): UndoManager {
-  if (undoManagerInstance) {
-    return undoManagerInstance;
+export class UndoHistory {
+  private readonly manager: UndoManager;
+  private readonly undoStack: UndoStackItem[] = [];
+  private readonly redoStack: UndoStackItem[] = [];
+  private lastPopped: { source: 'undo' | 'redo'; item: UndoStackItem } | null = null;
+
+  constructor(doc: LoroDoc) {
+    this.manager = new UndoManager(doc, {
+      mergeInterval: 1000,
+      maxUndoSteps: 100,
+      excludeOriginPrefixes: ['sync-'],
+      onPush: (isUndo, counterRange, event) => {
+        const item = isUndo
+          ? this.pushUndo(doc, counterRange, event)
+          : this.pushRedo(counterRange);
+        this.lastPopped = null;
+        return { value: item as any, cursors: [] };
+      },
+      onPop: (isUndo, value) => {
+        const stack = isUndo ? this.undoStack : this.redoStack;
+        const popped = stack.pop();
+        this.lastPopped = {
+          source: isUndo ? 'undo' : 'redo',
+          item: popped || (value?.value as unknown as UndoStackItem),
+        };
+      },
+    });
   }
 
-  undoStack.length = 0;
-  redoStack.length = 0;
-  lastPopped = null;
-
-  undoManagerInstance = new UndoManager(doc, {
-    mergeInterval: 1000,
-    maxUndoSteps: 100,
-    excludeOriginPrefixes: ['sync-'],
-    onPush: (isUndo, counterRange, event) => {
-      const now = Date.now();
-      let item: UndoStackItem;
-
-      if (isUndo) {
-        // Undoスタックへのpush
-        if (lastPopped && lastPopped.source === 'redo') {
-          // redo操作によってUndoスタックに戻されたもの
-          item = {
-            ...lastPopped.item,
-            counterRange,
-            timestamp: now,
-          };
-          undoStack.push(item);
-        } else {
-          // ユーザーによる新規ローカル操作（これによりredoスタックはクリアされる）
-          redoStack.length = 0;
-
-          const change = doc.getChangeAt({ peer: doc.peerIdStr, counter: counterRange.start });
-          const commitMsg = change?.message || '';
-          const parsed = parseCommitMessage(commitMsg);
-          const blockId = parsed.blockId || extractBlockIdFromEvent(doc, event);
-
-          const last = undoStack[undoStack.length - 1];
-          const isMerge =
-            last &&
-            now - last.timestamp < 1000 &&
-            last.counterRange.end === counterRange.start &&
-            last.action === parsed.action &&
-            last.blockId === blockId;
-
-          if (isMerge) {
-            last.counterRange.end = counterRange.end;
-            last.timestamp = now;
-            if (parsed.textSnippet) {
-              last.textSnippet = parsed.textSnippet;
-            }
-            last.mergeCount++;
-            item = last;
-          } else {
-            item = {
-              counterRange,
-              message: commitMsg,
-              action: parsed.action,
-              blockId,
-              authorName: parsed.authorName,
-              textSnippet: parsed.textSnippet,
-              details: parsed.details,
-              timestamp: now,
-              mergeCount: 1,
-            };
-            undoStack.push(item);
-          }
-        }
-      } else {
-        // Redoスタックへのpush（undo操作によって積まれたもの）
-        if (lastPopped && lastPopped.source === 'undo') {
-          item = {
-            ...lastPopped.item,
-            counterRange,
-            timestamp: now,
-          };
-        } else {
-          item = {
-            counterRange,
-            message: '',
-            action: 'unknown',
-            timestamp: now,
-            mergeCount: 1,
-          };
-        }
-        redoStack.push(item);
-      }
-
-      lastPopped = null;
-      return { value: item as any, cursors: [] };
-    },
-    onPop: (isUndo, value, _counterRange) => {
-      if (isUndo) {
-        const popped = undoStack.pop();
-        lastPopped = { source: 'undo', item: popped || (value?.value as unknown as UndoStackItem) };
-      } else {
-        const popped = redoStack.pop();
-        lastPopped = { source: 'redo', item: popped || (value?.value as unknown as UndoStackItem) };
-      }
-    },
-  });
-
-  return undoManagerInstance;
-}
-
-/**
- * Get the current UndoManager instance.
- */
-export function getUndoManager(): UndoManager | null {
-  return undoManagerInstance;
-}
-
-/**
- * 次に実行されるUndoの対象アイテムを取得
- */
-export function getNextUndoItem(): UndoStackItem | null {
-  if (!undoManagerInstance || !undoManagerInstance.canUndo()) {
-    return null;
-  }
-  return undoStack[undoStack.length - 1] || null;
-}
-
-/**
- * 次に実行されるRedoの対象アイテムを取得
- */
-export function getNextRedoItem(): UndoStackItem | null {
-  if (!undoManagerInstance || !undoManagerInstance.canRedo()) {
-    redoStack.length = 0;
-    return null;
-  }
-  return redoStack[redoStack.length - 1] || null;
-}
-
-/**
- * Perform undo.
- */
-export function undo(): { success: boolean; item: UndoStackItem | null } {
-  if (!undoManagerInstance) return { success: false, item: null };
-  const targetItem = getNextUndoItem();
-  const success = undoManagerInstance.undo();
-  return { success, item: success ? targetItem : null };
-}
-
-/**
- * Perform redo.
- */
-export function redo(): { success: boolean; item: UndoStackItem | null } {
-  if (!undoManagerInstance) return { success: false, item: null };
-  const targetItem = getNextRedoItem();
-  const success = undoManagerInstance.redo();
-  return { success, item: success ? targetItem : null };
-}
-
-/**
- * Set up global keyboard shortcuts for undo/redo.
- * Returns a cleanup function.
- */
-export function setupUndoKeyBindings(isEnabled: () => boolean = () => true): () => void {
-  const handler = (e: KeyboardEvent) => {
-    const isCtrlOrMeta = e.ctrlKey || e.metaKey;
-    if (!isCtrlOrMeta) return;
-    // 閲覧のみのルームなどでは、取り消し・やり直しで文書を変えない
-    if (!isEnabled()) return;
-
-    if (e.key === 'z' && !e.shiftKey) {
-      e.preventDefault();
-      undo();
-    } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
-      e.preventDefault();
-      redo();
+  /** Undoスタックへのpush */
+  private pushUndo(doc: LoroDoc, counterRange: UndoStackItem['counterRange'], event?: LoroEventBatch): UndoStackItem {
+    const now = Date.now();
+    if (this.lastPopped && this.lastPopped.source === 'redo') {
+      // redo操作によってUndoスタックに戻されたもの
+      const item = { ...this.lastPopped.item, counterRange, timestamp: now };
+      this.undoStack.push(item);
+      return item;
     }
-  };
 
-  window.addEventListener('keydown', handler);
-  return () => window.removeEventListener('keydown', handler);
-}
+    // ユーザーによる新規ローカル操作（これによりredoスタックはクリアされる）
+    this.redoStack.length = 0;
 
-/**
- * Destroy the UndoManager instance.
- */
-export function destroyUndoManager(): void {
-  undoManagerInstance = null;
-  undoStack.length = 0;
-  redoStack.length = 0;
-  lastPopped = null;
+    const change = doc.getChangeAt({ peer: doc.peerIdStr, counter: counterRange.start });
+    const commitMsg = change?.message || '';
+    const parsed = parseCommitMessage(commitMsg);
+    const blockId = parsed.blockId || extractBlockIdFromEvent(doc, event);
+
+    const last = this.undoStack[this.undoStack.length - 1];
+    const isMerge =
+      last &&
+      now - last.timestamp < 1000 &&
+      last.counterRange.end === counterRange.start &&
+      last.action === parsed.action &&
+      last.blockId === blockId;
+
+    if (isMerge) {
+      last.counterRange.end = counterRange.end;
+      last.timestamp = now;
+      if (parsed.textSnippet) {
+        last.textSnippet = parsed.textSnippet;
+      }
+      last.mergeCount++;
+      return last;
+    }
+
+    const item: UndoStackItem = {
+      counterRange,
+      message: commitMsg,
+      action: parsed.action,
+      blockId,
+      authorName: parsed.authorName,
+      textSnippet: parsed.textSnippet,
+      details: parsed.details,
+      timestamp: now,
+      mergeCount: 1,
+    };
+    this.undoStack.push(item);
+    return item;
+  }
+
+  /** Redoスタックへのpush（undo操作によって積まれたもの） */
+  private pushRedo(counterRange: UndoStackItem['counterRange']): UndoStackItem {
+    const now = Date.now();
+    const item: UndoStackItem = this.lastPopped && this.lastPopped.source === 'undo'
+      ? { ...this.lastPopped.item, counterRange, timestamp: now }
+      : { counterRange, message: '', action: 'unknown', timestamp: now, mergeCount: 1 };
+    this.redoStack.push(item);
+    return item;
+  }
+
+  canUndo(): boolean {
+    return this.manager.canUndo();
+  }
+
+  canRedo(): boolean {
+    return this.manager.canRedo();
+  }
+
+  /** 次に実行されるUndoの対象アイテム */
+  nextUndoItem(): UndoStackItem | null {
+    if (!this.manager.canUndo()) return null;
+    return this.undoStack[this.undoStack.length - 1] || null;
+  }
+
+  /** 次に実行されるRedoの対象アイテム */
+  nextRedoItem(): UndoStackItem | null {
+    if (!this.manager.canRedo()) {
+      this.redoStack.length = 0;
+      return null;
+    }
+    return this.redoStack[this.redoStack.length - 1] || null;
+  }
+
+  undo(): { success: boolean; item: UndoStackItem | null } {
+    const targetItem = this.nextUndoItem();
+    const success = this.manager.undo();
+    return { success, item: success ? targetItem : null };
+  }
+
+  redo(): { success: boolean; item: UndoStackItem | null } {
+    const targetItem = this.nextRedoItem();
+    const success = this.manager.redo();
+    return { success, item: success ? targetItem : null };
+  }
+
+  /**
+   * Ctrl+Z / Ctrl+Y（Ctrl+Shift+Z）で取り消し・やり直しをする。
+   * isEnabled が false のとき（閲覧のみのルームなど）は文書を変えない。
+   * 戻り値は解除する関数。
+   */
+  bindKeys(isEnabled: () => boolean = () => true): () => void {
+    const handler = (e: KeyboardEvent) => {
+      const isCtrlOrMeta = e.ctrlKey || e.metaKey;
+      if (!isCtrlOrMeta) return;
+      if (!isEnabled()) return;
+
+      if (e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        this.undo();
+      } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        this.redo();
+      }
+    };
+
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }
 }
 
 export interface UndoRedoTargetInfo {
@@ -382,7 +344,7 @@ export function resolveTargetInfo(
   if (found) {
     nodeIndex = found.index;
     panel = found.node.type === 'chat' ? 'chat' : 'doc';
-    domId = panel === 'doc' ? `doc-block-${found.index}` : `chat-message-${found.index}`;
+    domId = blockDomId(panel, found.index);
     locationLabel = panel === 'chat' ? 'チャット' : `行 ${found.index + 1}`;
   } else {
     if (item.action === 'chat') {
@@ -394,7 +356,7 @@ export function resolveTargetInfo(
         const idx = parseInt(item.details, 10);
         nodeIndex = idx;
         locationLabel = `行 ${idx + 1}`;
-        domId = `doc-block-${idx}`;
+        domId = blockDomId('doc', idx);
       } else {
         locationLabel = 'ドキュメント';
       }

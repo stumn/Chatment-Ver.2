@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import type { StreamNodeWithIndex, AuthorInfo, StreamNode } from '../types';
 import type { LoroDoc, LoroMap } from 'loro-crdt';
 import { getStream, deleteDocNode } from '../loro/schema';
-import { emitUserAction } from '../loro/sync-client';
+import { emitUserAction } from '../loro/user-action';
 import { POST_MENU_CONFIG } from '../config/postMenuConfig';
 import { isSameAuthor } from '../utils/authorMatch';
 
