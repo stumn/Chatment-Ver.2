@@ -854,46 +854,53 @@ function readContent(loroMap: LoroMap): { content: string; loroText?: LoroText }
 }
 
 /**
+ * 1つのブロック（stream の i 番目のマップ）を、画面で使う形に読む。
+ * チャット（chat）とドキュメント（doc）以外の種類なら null。
+ */
+export function readNode(loroMap: LoroMap | null | undefined, i: number): StreamNodeWithIndex | null {
+  if (!loroMap) return null;
+
+  const type = loroMap.get('type') as string;
+  if (type !== 'chat' && type !== 'doc') return null;
+
+  const timestamp = (loroMap.get('timestamp') as number) || 0;
+  // blockId がない古いブロックは、位置から仮の ID を作る
+  const blockId = (loroMap.get('blockId') as string | undefined) || `${type}-${timestamp}-${i}`;
+  const { content, loroText } = readContent(loroMap);
+
+  return {
+    node: {
+      type,
+      content,
+      blockId,
+      author: readAuthorInfo(loroMap),
+      timestamp,
+      reactions: readMapJSON<string>(loroMap, 'reactions'),
+      emojiReactions: readMapJSON<boolean>(loroMap, 'emojiReactions'),
+      emphasis: ((loroMap.get('emphasis') as number) || 0) as EmphasisLevel,
+      heading: loroMap.get('heading') as 'h1' | null | undefined,
+      indent: loroMap.get('indent') as number | undefined,
+      subAuthors: readSubAuthors(loroMap),
+    },
+    id: blockId,
+    index: i,
+    loroMap,
+    loroText,
+  };
+}
+
+/**
  * Get all nodes from the stream as plain data.
  * チャット（chat）とドキュメント（doc）は同じ項目を持つ。それ以外の種類は読み飛ばす。
+ * 画面では、変わったブロックだけを読み直す NodeCache（node-cache.ts）を使う。
  */
 export function getAllNodes(doc: LoroDoc): StreamNodeWithIndex[] {
   const stream = getStream(doc);
   const length = stream.length;
   const nodes: StreamNodeWithIndex[] = [];
-
   for (let i = 0; i < length; i++) {
-    const loroMap = stream.get(i) as LoroMap;
-    if (!loroMap) continue;
-
-    const type = loroMap.get('type') as string;
-    if (type !== 'chat' && type !== 'doc') continue;
-
-    const timestamp = (loroMap.get('timestamp') as number) || 0;
-    // blockId がない古いブロックは、位置から仮の ID を作る
-    const blockId = (loroMap.get('blockId') as string | undefined) || `${type}-${timestamp}-${i}`;
-    const { content, loroText } = readContent(loroMap);
-
-    nodes.push({
-      node: {
-        type,
-        content,
-        blockId,
-        author: readAuthorInfo(loroMap),
-        timestamp,
-        reactions: readMapJSON<string>(loroMap, 'reactions'),
-        emojiReactions: readMapJSON<boolean>(loroMap, 'emojiReactions'),
-        emphasis: ((loroMap.get('emphasis') as number) || 0) as EmphasisLevel,
-        heading: loroMap.get('heading') as 'h1' | null | undefined,
-        indent: loroMap.get('indent') as number | undefined,
-        subAuthors: readSubAuthors(loroMap),
-      },
-      id: blockId,
-      index: i,
-      loroMap,
-      loroText,
-    });
+    const entry = readNode(stream.get(i) as LoroMap, i);
+    if (entry) nodes.push(entry);
   }
-
   return nodes;
 }

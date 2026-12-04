@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { AuthorInfo } from '../types';
+import { formatTime } from '../utils/formatTime';
 
 interface BlockTimelineH1ButtonProps {
   index: number;
@@ -21,11 +22,6 @@ export const BlockTimelineH1Button: React.FC<BlockTimelineH1ButtonProps> = ({
   onJumpToNode,
 }) => {
   const [showMeta, setShowMeta] = useState(false);
-
-  const formatTime = (ts: number) => {
-    const d = new Date(ts);
-    return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-  };
 
   return (
     <div
