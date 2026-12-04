@@ -53,7 +53,7 @@ export function getPrioritizedItemsLegacy(outlineItems: OutlineItem[]): OutlineI
   return [...withReactions, ...withoutReactions].slice(0, 14);
 }
 
-/** 目次項目コンポーネント (React.memo 最適化) */
+/** 目次項目コンポーネント（props はすべて文字・数値か、変わらない関数なので、React.memo の標準の比べ方で足りる） */
 const OutlineItemRow = React.memo<{
   blockId: string;
   index: number;
@@ -107,21 +107,6 @@ const OutlineItemRow = React.memo<{
       )}
       <span className="outline-sidebar__item-text">{text}</span>
     </button>
-  );
-}, (prev, next) => {
-  // ここに書いていない props は、変わっても古い値のまま使われる（新しい props を足したら、ここにも足す）
-  return (
-    prev.onJumpToNode === next.onJumpToNode &&
-    prev.blockId === next.blockId &&
-    prev.index === next.index &&
-    prev.text === next.text &&
-    prev.isH1 === next.isH1 &&
-    prev.indent === next.indent &&
-    prev.hasReactions === next.hasReactions &&
-    prev.voteScore === next.voteScore &&
-    prev.step === next.step &&
-    prev.opacity === next.opacity &&
-    prev.type === next.type
   );
 });
 
