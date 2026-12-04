@@ -44,7 +44,7 @@ export function currentTranslateY(el: HTMLElement): number {
  * - 行の順番が変わったときだけ動かす。文字を打って行の高さが変わっただけなら動かさない
  *   （入力のたびに下の行がすべると、かえって落ち着かないため）
  * - 位置は offsetTop（紙の中での位置。スクロールやずらしの影響を受けない）で測る
- * - 並び順が変わらない描画では位置を読まず、描画のあと間を空けて覚え直す（REMEASURE_INTERVAL_MS）。
+ * - 並び替え以外の描画（文字の入力、投稿の追加・削除）では位置を読まず、描画のあと間を空けて覚え直す（REMEASURE_INTERVAL_MS）。
  *   そのため、文字を打って行の高さが変わった直後（0.3秒以内）に並び替えが起きると、
  *   すべり始めの位置が少しずれることがある（見た目だけで、並び順や文書には影響しない）
  * - 自分の並び替えでも、ほかの人の並び替えでも同じように動く
@@ -83,19 +83,37 @@ export function useFlipReorder(containerRef: RefObject<HTMLElement | null>, orde
     const container = containerRef.current;
     if (!container) return;
 
+    // 行の高さが変わった・行が増えた／減ったときの位置は、描画のあとで間を空けて覚え直す
+    const scheduleMeasure = () => {
+      if (remeasureTimer.current !== null) return;
+      const wait = Math.max(0, REMEASURE_INTERVAL_MS - (performance.now() - lastMeasuredAt.current));
+      remeasureTimer.current = window.setTimeout(() => {
+        remeasureTimer.current = null;
+        const c = containerRef.current;
+        if (c) measure(c);
+      }, wait);
+    };
+
     // 並び順（ID の並び）が前回と同じなら、位置を読まずに済ませる
     const sameOrder = orderedIds.length === prevOrder.current.length
       && orderedIds.every((id, i) => id === prevOrder.current[i]);
     if (sameOrder) {
-      // 行の高さが変わった（文字を打った等）あとの位置は、描画のあとで間を空けて覚え直す
-      if (remeasureTimer.current === null) {
-        const wait = Math.max(0, REMEASURE_INTERVAL_MS - (performance.now() - lastMeasuredAt.current));
-        remeasureTimer.current = window.setTimeout(() => {
-          remeasureTimer.current = null;
-          const c = containerRef.current;
-          if (c) measure(c);
-        }, wait);
-      }
+      scheduleMeasure();
+      return;
+    }
+
+    // 前回もあった行どうしで、並び順が変わったかを調べる（追加・削除だけなら動かさない）
+    const prevSet = new Set(prevOrder.current);
+    const nowSet = new Set(orderedIds);
+    const prevCommon = prevOrder.current.filter(id => nowSet.has(id));
+    const nowCommon = orderedIds.filter(id => prevSet.has(id));
+    const reordered = prevCommon.some((id, i) => id !== nowCommon[i]);
+    prevOrder.current = orderedIds;
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!reordered || reduceMotion) {
+      // 投稿が増えただけ（チャットの投稿など）なら、すべらせないので位置もすぐには読まない
+      scheduleMeasure();
       return;
     }
 
@@ -104,16 +122,7 @@ export function useFlipReorder(containerRef: RefObject<HTMLElement | null>, orde
       els.set(el.dataset.blockId!, el);
     });
 
-    // 前回もあった行どうしで、並び順が変わったかを調べる（追加・削除だけなら動かさない）
-    const prevSet = new Set(prevOrder.current);
-    const nowSet = new Set(orderedIds);
-    const prevCommon = prevOrder.current.filter(id => nowSet.has(id));
-    const nowCommon = orderedIds.filter(id => prevSet.has(id));
-    const reordered = prevCommon.some((id, i) => id !== nowCommon[i]);
-
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-    if (reordered && !reduceMotion) {
+    {
       // キーボードで動かした直後（1秒以内）の並び替えなら、静かに動かす
       const quiet = performance.now() - keyboardHintAt < 1000;
       const duration = quiet ? QUIET_DURATION_MS : DURATION_MS;
@@ -160,9 +169,8 @@ export function useFlipReorder(containerRef: RefObject<HTMLElement | null>, orde
       }
     }
 
-    // 次回のために、今の位置と並び順を覚えておく（並び・追加・削除があったときは、すぐに）
+    // 次回のために、今の位置を覚えておく（並び替えのときは、すぐに）
     measure(container, els);
-    prevOrder.current = orderedIds;
-    // 依存配列なし：描画のたびに並び順を確かめる（同じなら上で早く抜ける）
+    // 依存配列なし：描画のたびに並び順を確かめる（変わっていなければ上で早く抜ける）
   });
 }
