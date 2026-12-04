@@ -15,7 +15,11 @@ async function openBrowser({ url, docId }) {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await context.addInitScript(() => {
-    try { localStorage.setItem('chatment-guide-seen', 'true'); } catch {}
+    try {
+      localStorage.setItem('chatment-guide-seen', 'true');
+      // 慎重モードを切る（ほかの人が書いた行を編集するたびに確認の画面が出て、入力が止まるため）
+      localStorage.setItem('chatment-cautious-mode', 'false');
+    } catch {}
     const perf = { keyLatency: [], longTasks: [], frames: 0, stalls: 0 };
     window.__perf = perf;
     // 文字を入れるたびに（日本語は keydown が来ないことがあるので beforeinput で見る）
@@ -60,22 +64,29 @@ async function typeFor(page, durationMs) {
   });
   const end = Date.now() + durationMs;
   let round = 0;
+  let failedRounds = 0;
   while (Date.now() < end) {
-    if (round % 2 === 0) {
-      await page.locator('#chat-input-textarea').click();
-      await page.keyboard.type('ブラウザからの測定用の投稿です', { delay: 250 });
-      await page.keyboard.press('Enter');
-    } else {
-      const blocks = page.locator('.doc-block__content');
-      const count = await blocks.count();
-      await blocks.nth(Math.max(0, count - 2)).click();
-      await page.keyboard.type('文書への入力の測定', { delay: 250 });
-      await page.locator('#chat-input-textarea').click(); // 入力欄を離れると保存される
+    // 画面がとても重いときなどに操作が失敗しても、測定は続ける（失敗した回数は結果に出す）
+    try {
+      if (round % 2 === 0) {
+        await page.locator('#chat-input-textarea').click({ timeout: 10000 });
+        await page.keyboard.type('ブラウザからの測定用の投稿です', { delay: 250 });
+        await page.keyboard.press('Enter');
+      } else {
+        const blocks = page.locator('.doc-block__content');
+        const count = await blocks.count();
+        await blocks.nth(Math.max(0, count - 2)).click({ timeout: 10000 });
+        await page.keyboard.type('文書への入力の測定', { delay: 250 });
+        await page.locator('#chat-input-textarea').click({ timeout: 10000 }); // 入力欄を離れると保存される
+      }
+    } catch {
+      failedRounds++;
+      await page.keyboard.press('Escape').catch(() => {});
     }
     round++;
     await wait(500);
   }
-  return page.evaluate(() => {
+  const raw = await page.evaluate(() => {
     const perf = window.__perf;
     return {
       seconds: (performance.now() - perf.startedAt) / 1000,
@@ -85,6 +96,7 @@ async function typeFor(page, durationMs) {
       stalls: perf.stalls,
     };
   });
+  return { ...raw, failedRounds };
 }
 
 function summarizeBrowser(raw, errors) {
@@ -93,6 +105,7 @@ function summarizeBrowser(raw, errors) {
     longTasks: { count: raw.longTasks.length, totalMs: Math.round(raw.longTasks.reduce((a, b) => a + b, 0)), ...summarize(raw.longTasks) },
     fps: Math.round((raw.frames / raw.seconds) * 10) / 10,
     stallsOver100ms: raw.stalls,
+    failedRounds: raw.failedRounds,
     pageErrors: errors,
   };
 }

@@ -157,7 +157,7 @@ function printSummary(result) {
     console.log('\n■ ブラウザ（入室して入力し続けた1人）');
     console.log(`  文字を入れてから描画まで: 中央 ${w.keyToFrameMs.p50}ms / 95% ${w.keyToFrameMs.p95}ms / 最大 ${w.keyToFrameMs.max}ms（${w.keyToFrameMs.count}回）`);
     console.log(`  長い処理（50ms以上）: ${w.longTasks.count}回・合計 ${w.longTasks.totalMs}ms・最大 ${w.longTasks.max ?? 0}ms`);
-    console.log(`  描画: ${w.fps}回/秒、100ms以上止まった回数 ${w.stallsOver100ms}`);
+    console.log(`  描画: ${w.fps}回/秒、100ms以上止まった回数 ${w.stallsOver100ms}${w.failedRounds ? `（操作に失敗 ${w.failedRounds}回）` : ''}`);
     if (w.pageErrors.length) console.log(`  ページのエラー: ${w.pageErrors.join(' / ')}`);
   }
   console.log(`\n偽の参加者側（${b.processes}プロセス、いちばん忙しいもの）: CPU ${b.cpuPercent}%、詰まり 99% ${Math.round(b.loopDelayMs.p99)}ms（大きいと、測った遅れに偽の参加者側の遅れが混ざっている）`);
