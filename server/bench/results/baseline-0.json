@@ -1,0 +1,120 @@
+{
+  "config": {
+    "users": 0,
+    "duration": 30,
+    "profile": "normal",
+    "seed": 300,
+    "ramp": 1,
+    "warmup": 3,
+    "port": 3260,
+    "browser": true,
+    "botProcs": 2,
+    "disable": [],
+    "out": "bench/results/baseline-0.json"
+  },
+  "server": {
+    "seconds": 34.4,
+    "cpuPercent": 1.2,
+    "rssMB": 101,
+    "eventLoopDelayMs": {
+      "p50": 0.13,
+      "p99": 0.8,
+      "max": 3.55
+    },
+    "snapshotExportMs": {
+      "count": 22,
+      "avg": 3.66,
+      "p50": 3.49,
+      "p95": 4.02,
+      "p99": 6.82,
+      "max": 6.82
+    },
+    "snapshotBytes": {
+      "count": 22,
+      "avg": 83231.36,
+      "p50": 83350,
+      "p95": 83876,
+      "p99": 83876,
+      "max": 83876
+    },
+    "saves": 22,
+    "outBytes": {
+      "receive-update": 23170,
+      "(other)": 3324,
+      "ratioChange": 570
+    },
+    "inBytes": {
+      "send-update": 13434,
+      "edit-begin": 6212,
+      "user-action": 2787,
+      "edit-end": 204
+    },
+    "sockets": 3
+  },
+  "bots": {
+    "processes": 2,
+    "connected": 0,
+    "cpuPercent": 0.5,
+    "sent": {},
+    "receivedCount": {},
+    "receivedBytes": {},
+    "errors": {},
+    "loopDelayMs": {
+      "p50": 0.13350299999999926,
+      "p99": 0.2891510000000004,
+      "max": 5.720447
+    }
+  },
+  "probe": {
+    "ackMs": {
+      "count": 138,
+      "avg": 0.85,
+      "p50": 0.82,
+      "p95": 1.06,
+      "p99": 2.89,
+      "max": 2.89
+    },
+    "relayMs": {
+      "count": 34,
+      "avg": 2.06,
+      "p50": 1,
+      "p95": 5,
+      "p99": 5,
+      "max": 5
+    },
+    "relayLost": 0,
+    "receivedPerClient": {
+      "receive-update": {
+        "perSec": 1.2,
+        "bytesPerSec": 273
+      },
+      "ratioChange": {
+        "perSec": 0.1,
+        "bytesPerSec": 5
+      }
+    }
+  },
+  "browser": {
+    "keyToFrameMs": {
+      "count": 111,
+      "avg": 20.49,
+      "p50": 14.7,
+      "p95": 81.7,
+      "p99": 109.3,
+      "max": 114.4
+    },
+    "longTasks": {
+      "count": 20,
+      "totalMs": 1211,
+      "avg": 60.55,
+      "p50": 57,
+      "p95": 84,
+      "p99": 84,
+      "max": 84
+    },
+    "fps": 57.1,
+    "stallsOver100ms": 1,
+    "failedRounds": 0,
+    "pageErrors": []
+  }
+}

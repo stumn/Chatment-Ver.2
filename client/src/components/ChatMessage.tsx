@@ -13,6 +13,7 @@ import {
 } from '../utils/reactionUtils';
 import { useRoom } from '../contexts/RoomContext';
 import { blockDomId } from '../utils/blockDom';
+import { samePropsExcept } from '../utils/memoCompare';
 
 interface ChatMessageProps {
   nodeWithIndex: StreamNodeWithIndex;
@@ -42,7 +43,7 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   isMobile = false,
   readOnly = false,
 }) => {
-  const { node, index, id } = nodeWithIndex;
+  const { node, index } = nodeWithIndex;
   const { R } = useRoom();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -293,23 +294,18 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
 };
 
 /**
- * 描画を減らすため、変わったときだけ描き直す props を絞っている。
- * ここに書いていない props は、変わっても古い値のまま使われてしまうので、
- * 新しい props を足したときは必ずここにも足すこと。
- * onToggleMenu・onRequestDelete は毎回作り直されるが、中身はこの投稿（id・index）だけで決まるので比べない。
+ * 描画を減らすための比べ方。すべての props を比べ、次のものだけは別の方法で比べる。
+ * - nodeWithIndex：投稿の中身は、表示や編集に使う項目だけを比べる（毎回新しく作られるため）
+ * - onToggleMenu・onRequestDelete：毎回作り直されるが、中身はこの投稿（id・index）だけで決まる
+ * 新しい props を足したときは、何もしなくても比べる対象に入る。
  */
+const CHAT_MESSAGE_CUSTOM_PROPS = ['nodeWithIndex', 'onToggleMenu', 'onRequestDelete'] as const;
+
 export const ChatMessage = React.memo(ChatMessageComponent, (prevProps, nextProps) => {
-  if (prevProps.doc !== nextProps.doc) return false;
-  if (prevProps.onAfterEdit !== nextProps.onAfterEdit) return false;
-  if (prevProps.onJumpToNode !== nextProps.onJumpToNode) return false;
-  if (prevProps.isOwn !== nextProps.isOwn) return false;
-  if (prevProps.isMobile !== nextProps.isMobile) return false;
-  if (prevProps.readOnly !== nextProps.readOnly) return false;
-  if (prevProps.isMenuOpen !== nextProps.isMenuOpen) return false;
-  if (prevProps.userId !== nextProps.userId) return false;
+  if (!samePropsExcept(prevProps, nextProps, CHAT_MESSAGE_CUSTOM_PROPS)) return false;
   if (prevProps.nodeWithIndex.index !== nextProps.nodeWithIndex.index) return false;
   if (prevProps.nodeWithIndex.id !== nextProps.nodeWithIndex.id) return false;
-  
+
   const prevNode = prevProps.nodeWithIndex.node;
   const nextNode = nextProps.nodeWithIndex.node;
   if (prevNode.content !== nextNode.content) return false;

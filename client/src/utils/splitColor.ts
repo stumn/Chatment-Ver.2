@@ -31,6 +31,15 @@ export function ratioStepIndex(t: number): number {
   return 4;
 }
 
+/**
+ * 比率 t（ドキュメント側）→ 仕切りの丸の帯の番号（0〜numBands-1。帯1つが 1/numBands の幅）。
+ * server/summary.js の bandIndexOfRatio と同じ計算（変えるときは両方そろえる）。
+ */
+export function ratioBandIndex(t: number, numBands: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return Math.min(numBands - 1, Math.max(0, Math.floor(clamped * numBands)));
+}
+
 /** 比率 t の段階の色を、丸の背景に使うスタイルとして返す */
 export function getRatioColorStyle(t: number): React.CSSProperties {
   return { background: RATIO_STEP_COLORS[ratioStepIndex(t)] };

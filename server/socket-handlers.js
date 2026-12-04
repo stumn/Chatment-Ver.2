@@ -53,12 +53,19 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
   const emitTimers = new Map();
 
   /**
-   * ルーム全員の仕切りの位置を配る。
-   * 帯ごとの人数への集計はブラウザ側（Telomere）でするので、ここでは位置の一覧だけを送る。
+   * 仕切りの位置の変化を、ルームの全員に配る。
+   * 帯ごとの人数への集計はブラウザ側（Telomere）でするので、ここでは位置だけを送る。
+   *
+   * 以前は変化のたびに全員分の一覧（ratioChange）を全員に送っていたため、200人では
+   * 1人あたり 約66KB/秒・全体で 約13MB/秒 になっていた。いまは前回から変わった人の分だけ
+   * （ratioDelta）を送る。全員分の一覧は、入室したときなどに本人にだけ送る。
    */
   function scheduleEmitRatios(docId) {
     if (!docId || emitTimers.has(docId)) return;
-    const broadcast = () => io.in(ratioRoomOf(docId)).emit('ratioChange', ratios.ratios(docId));
+    const broadcast = () => {
+      const delta = ratios.takeChanges(docId);
+      if (delta) io.in(ratioRoomOf(docId)).emit('ratioDelta', delta);
+    };
     broadcast();
     emitTimers.set(docId, setTimeout(() => {
       emitTimers.delete(docId);
@@ -73,7 +80,8 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
 
   /** 仕切りの比率を共有用メモリに反映し、配信と記録をする */
   function applyRatio(socket, clamped) {
-    ratios.set(socket.id, socket.docId, clamped);
+    const movedFrom = ratios.set(socket.id, socket.docId, clamped);
+    if (movedFrom) scheduleEmitRatios(movedFrom);
     scheduleEmitRatios(socket.docId);
     // スマホは仕切りを使わないので、タブ切り替え（mobile-panel）のほうで記録する
     if (socket.device !== 'mobile') {

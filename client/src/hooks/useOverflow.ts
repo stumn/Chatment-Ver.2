@@ -17,12 +17,10 @@ export function useOverflow(
   chatPanelRef: React.RefObject<HTMLDivElement | null>,
   chatItemHeight: number = 72
 ): OverflowResult {
-  const [splitIndex, setSplitIndex] = useState(0);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
 
   const calculateNodes = useCallback(() => {
     if (!chatPanelRef.current) {
-      setSplitIndex(0);
       return { docNodes: allNodes, chatNodes: [] };
     }
 

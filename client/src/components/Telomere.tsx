@@ -1,5 +1,5 @@
 import React, { useRef, useCallback } from 'react';
-import { getRatioColorStyle, formatRatioLabel } from '../utils/splitColor';
+import { getRatioColorStyle, formatRatioLabel, ratioBandIndex } from '../utils/splitColor';
 import { emitUserAction } from '../loro/user-action';
 
 export interface TelomereProps {
@@ -55,15 +55,12 @@ export const Telomere: React.FC<TelomereProps> = ({
   const { NUM_BANDS, R_MY, R_MIN, R_MAX, K } = TELOMERE_CONFIG;
 
   const clampedMyRatio = Math.max(0, Math.min(1, myRatio));
-  const myBand = Math.min(NUM_BANDS - 1, Math.max(0, Math.floor(clampedMyRatio * NUM_BANDS)));
+  const myBand = ratioBandIndex(clampedMyRatio, NUM_BANDS);
   // サーバーから受け取った「他の参加者」の位置だけを集計する。
   // 自分の位置はローカルの myRatio を使い、サーバー集計とは混ぜない。
   const bandsData = [];
   for (let i = 0; i < NUM_BANDS; i++) {
-    const otherCount = ratios.filter(({ ratio }) => {
-      const clamped = Math.max(0, Math.min(1, ratio));
-      return Math.min(NUM_BANDS - 1, Math.floor(clamped * NUM_BANDS)) === i;
-    }).length;
+    const otherCount = ratios.filter(({ ratio }) => ratioBandIndex(ratio, NUM_BANDS) === i).length;
     const count = otherCount + (i === myBand ? 1 : 0);
     if (count > 0 && (i !== myBand || otherCount > 0)) {
       const centerT = (i + 0.5) / NUM_BANDS;

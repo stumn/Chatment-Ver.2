@@ -14,6 +14,7 @@ import {
 } from '../utils/reactionUtils';
 import { useRoom } from '../contexts/RoomContext';
 import { blockDomId } from '../utils/blockDom';
+import { samePropsExcept } from '../utils/memoCompare';
 
 interface DocBlockProps {
   nodeWithIndex: StreamNodeWithIndex;
@@ -101,7 +102,6 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     isDraggable,
     setIsDraggable,
     isFocused,
-    setIsFocused,
     handleFocus,
     handleBlur,
     handleInput,
@@ -426,31 +426,23 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
 };
 
 /**
- * 描画を減らすため、変わったときだけ描き直す props を絞っている。
- * ここに書いていない props は、変わっても古い値のまま使われてしまうので、
- * 新しい props を足したときは必ずここにも足すこと。
- * （以前は書き手の名前・関数などが抜けており、ハンドルネームを変えても古い名前で記録されていた）
+ * 描画を減らすための比べ方。すべての props を比べ、次のものだけは別の方法で比べる。
+ * - nodeWithIndex：行の中身は、表示や編集に使う項目だけを比べる（毎回新しく作られるため）
+ * - currentAuthorInfo：同じ人なら、作り直されていても同じとみなす
+ * - onDragStart：行の位置（index）ごとに作り直されるが、中身は index だけで決まる
+ * 新しい props を足したときは、何もしなくても比べる対象に入る。
  */
+const DOC_BLOCK_CUSTOM_PROPS = ['nodeWithIndex', 'currentAuthorInfo', 'onDragStart'] as const;
+
 export const DocBlock = React.memo(DocBlockComponent, (prevProps, nextProps) => {
-  if (prevProps.doc !== nextProps.doc) return false;
+  if (!samePropsExcept(prevProps, nextProps, DOC_BLOCK_CUSTOM_PROPS)) return false;
   if (!isSameAuthorInfo(prevProps.currentAuthorInfo, nextProps.currentAuthorInfo)) return false;
-  if (prevProps.isFirstInDoc !== nextProps.isFirstInDoc) return false;
-  if (prevProps.isLastInDoc !== nextProps.isLastInDoc) return false;
-  if (prevProps.onAfterEdit !== nextProps.onAfterEdit) return false;
-  if (prevProps.onJumpToNode !== nextProps.onJumpToNode) return false;
-  if (prevProps.onGripHover !== nextProps.onGripHover) return false;
-  if (prevProps.onDragEnd !== nextProps.onDragEnd) return false;
-  // onDragStart は行の位置（index）ごとに作り直されるが、中身は index だけで決まるので比べない
-  if (prevProps.dropIndicator !== nextProps.dropIndicator) return false;
-  if (prevProps.isDragging !== nextProps.isDragging) return false;
-  if (prevProps.isCautiousMode !== nextProps.isCautiousMode) return false;
-  if (prevProps.readOnly !== nextProps.readOnly) return false;
-  if (prevProps.defaultEmphasis !== nextProps.defaultEmphasis) return false;
   if (prevProps.nodeWithIndex.index !== nextProps.nodeWithIndex.index) return false;
   if (prevProps.nodeWithIndex.id !== nextProps.nodeWithIndex.id) return false;
 
   const prevNode = prevProps.nodeWithIndex.node;
   const nextNode = nextProps.nodeWithIndex.node;
+  // 書き手（共同編集者を含む）が変わるときは、更新時刻も必ず変わる
   if (prevNode.content !== nextNode.content) return false;
   if (prevNode.timestamp !== nextNode.timestamp) return false;
   if (prevNode.reactions !== nextNode.reactions) return false;

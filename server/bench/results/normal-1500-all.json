@@ -1,0 +1,130 @@
+{
+  "config": {
+    "users": 200,
+    "duration": 45,
+    "profile": "normal",
+    "seed": 1500,
+    "ramp": 20,
+    "warmup": 10,
+    "port": 3264,
+    "browser": true,
+    "botProcs": 2,
+    "disable": [],
+    "out": "bench/results/normal-1500-all.json"
+  },
+  "server": {
+    "seconds": 58.3,
+    "cpuPercent": 12.2,
+    "rssMB": 164,
+    "eventLoopDelayMs": {
+      "p50": 0.15,
+      "p99": 11.77,
+      "max": 44.82
+    },
+    "snapshotExportMs": {
+      "count": 53,
+      "avg": 21.03,
+      "p50": 19.82,
+      "p95": 28.64,
+      "p99": 34.35,
+      "max": 34.35
+    },
+    "snapshotBytes": {
+      "count": 53,
+      "avg": 518335.64,
+      "p50": 518790,
+      "p95": 556568,
+      "p99": 560059,
+      "max": 560059
+    },
+    "saves": 53,
+    "outBytes": {
+      "ratioChange": 820955142,
+      "receive-update": 32458774,
+      "(other)": 6926
+    },
+    "inBytes": {
+      "user-action": 210414,
+      "send-update": 184681,
+      "ratioChange": 78977,
+      "edit-begin": 12920,
+      "edit-active": 2645,
+      "edit-end": 2556
+    },
+    "sockets": 203
+  },
+  "bots": {
+    "processes": 2,
+    "connected": 200,
+    "cpuPercent": 12.5,
+    "sent": {
+      "ratioChange": 2244,
+      "send-update": 500,
+      "user-action": 1254,
+      "edit-begin": 61,
+      "edit-end": 62,
+      "edit-active": 61
+    },
+    "receivedCount": {
+      "ratioChange": 43600,
+      "receive-update": 111100
+    },
+    "receivedBytes": {
+      "ratioChange": 808081600,
+      "receive-update": 26323739
+    },
+    "errors": {},
+    "loopDelayMs": {
+      "p50": 0.14169500000000035,
+      "p99": 11.938175000000001,
+      "max": 47.376767
+    }
+  },
+  "probe": {
+    "ackMs": {
+      "count": 233,
+      "avg": 1.36,
+      "p50": 0.57,
+      "p95": 5.33,
+      "p99": 18.91,
+      "max": 21.16
+    },
+    "relayMs": {
+      "count": 58,
+      "avg": 9.1,
+      "p50": 8,
+      "p95": 15,
+      "p99": 32,
+      "max": 32
+    },
+    "relayLost": 0,
+    "receivedPerClient": {
+      "ratioChange": {
+        "perSec": 3.7,
+        "bytesPerSec": 69292
+      },
+      "receive-update": {
+        "perSec": 9.6,
+        "bytesPerSec": 2268
+      }
+    }
+  },
+  "browser": {
+    "keyToFrameMs": {
+      "count": 0
+    },
+    "longTasks": {
+      "count": 534,
+      "totalMs": 46676,
+      "avg": 87.41,
+      "p50": 64,
+      "p95": 233,
+      "p99": 303,
+      "max": 486
+    },
+    "fps": 5.5,
+    "stallsOver100ms": 268,
+    "failedRounds": 5,
+    "pageErrors": []
+  }
+}

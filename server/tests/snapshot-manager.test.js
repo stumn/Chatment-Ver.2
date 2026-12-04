@@ -29,7 +29,6 @@ require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: f
 const { getOrCreateDoc, getSnapshot, flushAllSaves, applyUpdate } = require('../snapshot-manager');
 const { LoroDoc } = require('loro-crdt');
 
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 文書 docId の最初のブロックに text を書き足す更新データを作る */
 async function makeUpdate(docId, text) {
@@ -101,15 +100,32 @@ test('保存に失敗しても、未保存のまま残して次の保存でや�
   assert.equal(savedText('doc-retry'), 'A');
 });
 
-test('保存に失敗したら、少し待って自動でやり直す', async () => {
+test('保存に失敗したら、1秒・2秒・4秒…と間隔を空けて自動でやり直す', async (t) => {
   await getSnapshot('doc-auto', { persistNew: true });
   await flushAllSaves();
 
+  // 時計を偽物にして、実際には待たずに時間を進める（遅いマシンでも結果が変わらないように）
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // 保存処理（Promise）が進み終わるのを待つ。setImmediate は偽物にしていない
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+  const advance = async (ms) => { t.mock.timers.tick(ms); await settle(); };
+
   await applyUpdate('doc-auto', await makeUpdate('doc-auto', 'B'));
-  failWrites = 1;
-  await wait(1100); // 1回目の保存（失敗する）
+  failWrites = 3;
+
+  await advance(1000); // 予約していた保存（1回目の失敗）
   assert.equal(savedText('doc-auto'), '');
-  await wait(1100); // やり直し（成功する）
+  await advance(999);
+  await advance(1); // 1秒後にやり直し（2回目の失敗）
+  assert.equal(savedText('doc-auto'), '');
+  await advance(1999);
+  assert.equal(failWrites, 1, '2秒経つまでは、やり直さない');
+  await advance(1); // 2秒後にやり直し（3回目の失敗）
+  assert.equal(failWrites, 0);
+  assert.equal(savedText('doc-auto'), '');
+  await advance(3999);
+  assert.equal(savedText('doc-auto'), '', '4秒経つまでは、やり直さない');
+  await advance(1); // 4秒後にやり直し（成功）
   assert.equal(savedText('doc-auto'), 'B');
 });
 

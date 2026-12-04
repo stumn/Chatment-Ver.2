@@ -1,6 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
 import { setUserActionSender } from './user-action';
+import { RatioList, type RatioDelta } from './ratio-list';
 import type { RatioEntry } from '../types';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
@@ -32,15 +33,12 @@ const RETRY_FIRST_DELAY_MS = 5000;
 const RETRY_MAX_DELAY_MS = 30000;
 
 let socket: Socket | null = null;
-let currentDocId: string | null = null;
 
 /**
  * Initialize the sync client and connect to the server.
  */
 export function initSyncClient(options: SyncClientOptions): () => void {
   const { doc, docId, onRemoteUpdate, onConnectionChange, onUserCountChange, onRatioChange } = options;
-
-  currentDocId = docId;
   onConnectionChange('connecting');
 
   // 終了・非公開のルームでは、自分の変更をサーバーへ送らない（サーバー側でも断られる）
@@ -170,8 +168,15 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket.on('user-count', (count: number) => {
     onUserCountChange?.(count);
   });
+  // 仕切りの位置：入室時などに全員分の一覧、その後は変わった人の分だけが届く
+  const ratioList = new RatioList();
   socket.on('ratioChange', (ratios: RatioEntry[]) => {
-    onRatioChange?.(ratios);
+    ratioList.replace(Array.isArray(ratios) ? ratios : []);
+    onRatioChange?.(ratioList.toArray(docId));
+  });
+  socket.on('ratioDelta', (delta: RatioDelta) => {
+    ratioList.apply(delta);
+    onRatioChange?.(ratioList.toArray(docId));
   });
 
   // Cleanup function
@@ -183,7 +188,6 @@ export function initSyncClient(options: SyncClientOptions): () => void {
       socket.disconnect();
       socket = null;
     }
-    currentDocId = null;
   };
 }
 
