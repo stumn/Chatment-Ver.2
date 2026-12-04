@@ -1,7 +1,7 @@
 import { useCallback, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
-import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, moveNodeByKeyboard, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, type EditBase } from '../loro/schema';
+import { LoroMap, type LoroDoc } from 'loro-crdt';
+import { updateDocContent, moveNodeByKeyboard, type EditBase } from '../loro/schema';
 import { emitUserAction } from '../loro/user-action';
 import { findDocScroller, keepInComfortZone } from '../utils/scrollFollow';
 import { hintKeyboardReorder } from './useFlipReorder';
@@ -37,12 +37,8 @@ interface UseBlockLoroSyncProps {
   doc: LoroDoc | null;
   index: number;
   node: StreamNode;
-  loroText: LoroText | undefined;
   loroMap: LoroMap | undefined;
   currentAuthorInfo: AuthorInfo;
-  defaultEmphasis: number | 'h1';
-  isFirstInDoc?: boolean;
-  isLastInDoc?: boolean;
   onAfterEdit: () => void;
   requestCautiousEditAsync: (actionLabel: string, afterState?: { content?: string; indent?: number; heading?: string | null; emphasis?: number; isDeleted?: boolean }) => Promise<boolean>;
   contentRef: RefObject<HTMLDivElement | null>;
@@ -54,12 +50,8 @@ export function useBlockLoroSync({
   doc,
   index,
   node,
-  loroText,
   loroMap,
   currentAuthorInfo,
-  defaultEmphasis,
-  isFirstInDoc,
-  isLastInDoc,
   onAfterEdit,
   requestCautiousEditAsync,
   contentRef,

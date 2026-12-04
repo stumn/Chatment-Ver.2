@@ -29,7 +29,7 @@ const initialSettings = (): ExportSettings => ({
   direction: EXPORT_DEFAULTS.timeDirection,
 });
 
-const orderLabel = (order: ExportOrder, direction?: TimeDirection) =>
+const orderLabel = (order: ExportOrder) =>
   order === 'doc' ? 'ドキュメント順' : `チャット時系列順`;
 
 const safeFileTitle = (title: string) => title.replace(/[\\/:*?"<>|]/g, '_').trim() || 'Chatment';
@@ -122,7 +122,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({ nodes, roomTitle, ro
       const selectedSettings = settings[selectedOrder];
       const selectedOptions = { ...selectedSettings, format: settings.format, order: selectedOrder, direction: settings.direction, useRealName };
       const result = createExport(nodes, title, outputAt, selectedOptions, roomUrl);
-      const pageTitle = `${title}（${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(outputAt)}にエクスポート） ${orderLabel(selectedOrder, settings.direction)}`;
+      const pageTitle = `${title}（${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(outputAt)}にエクスポート） ${orderLabel(selectedOrder)}`;
       return { selectedOrder, result, pageTitle };
     });
     const files = generated.map(({ selectedOrder, result, pageTitle }) => ({
@@ -168,7 +168,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({ nodes, roomTitle, ro
           </select>
         </fieldset>
         {(order === 'both' ? (['doc', 'time'] as ExportOrder[]) : [order as ExportOrder]).map(value => (
-          <fieldset className="export-modal__fieldset" key={value}><legend>付ける情報（{orderLabel(value, settings.direction)}）</legend>
+          <fieldset className="export-modal__fieldset" key={value}><legend>付ける情報（{orderLabel(value)}）</legend>
             <label className="export-modal__label"><input type="checkbox" checked={settings[value].includeAuthor} onChange={e => setSettings(prev => ({ ...prev, [value]: { ...prev[value], includeAuthor: e.target.checked } }))} /> 投稿者名</label>
             <label className="export-modal__label"><input type="checkbox" checked={settings[value].includeTime} onChange={e => setSettings(prev => ({ ...prev, [value]: { ...prev[value], includeTime: e.target.checked } }))} /> 時刻</label>
             <label className="export-modal__label"><input type="checkbox" checked={settings[value].includeReactions} onChange={e => setSettings(prev => ({ ...prev, [value]: { ...prev[value], includeReactions: e.target.checked } }))} /> リアクション</label>

@@ -101,7 +101,6 @@ export const DocBlockComponent: React.FC<DocBlockProps> = ({
     isDraggable,
     setIsDraggable,
     isFocused,
-    setIsFocused,
     handleFocus,
     handleBlur,
     handleInput,

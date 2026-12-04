@@ -33,7 +33,7 @@ import { blockDomId, flashElement } from './utils/blockDom';
 /** 慎重モードを切り替えたときの案内を出しておく時間 */
 const CAUTIOUS_TOOLTIP_MS = 10000;
 
-export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; expectedParticipants?: number; mobileMode?: boolean; summaryPublic?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, expectedParticipants, mobileMode = false, summaryPublic = false, roomStatus: initialRoomStatus = 'open' }) => {
+export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitle: string; mobileMode?: boolean; summaryPublic?: boolean; roomStatus?: RoomStatus }> = ({ docId, isAdmin, roomTitle, mobileMode = false, summaryPublic = false, roomStatus: initialRoomStatus = 'open' }) => {
   // サマリーの入口：管理画面で「参加者に公開」がオンのとき（管理者として開いたときは常に）表示する
   const canOpenSummary = summaryPublic || isAdmin;
   const openSummary = useCallback(() => {
@@ -51,7 +51,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     completeLogin,
     logout,
   } = useAuthSession();
-  const [defaultEmphasis, setDefaultEmphasis] = useState<EmphasisLevel | 'h1'>(0);
+  const [defaultEmphasis] = useState<EmphasisLevel | 'h1'>(0);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'chat' | 'doc'>('chat');
   const [isMobileLayout, setIsMobileLayout] = useState(() => mobileMode || window.matchMedia('(max-width: 480px)').matches);
@@ -126,7 +126,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     doc,
     nodes,
     connectionState,
-    userCount,
     isReady,
     hasReceivedServerSnapshot,
     triggerSave,
@@ -241,7 +240,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   }, [triggerSave]);
 
   const [hoveredHistoryBtn, setHoveredHistoryBtn] = useState<'undo' | 'redo' | null>(null);
-  const [isHistoryTargetInView, setIsHistoryTargetInView] = useState<boolean>(true);
 
   // Undo / Redo ボタンホバー時に対象ブロックをハイライト表示
   useEffect(() => {
@@ -266,16 +264,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     if (elem) {
       const cls = hoveredHistoryBtn === 'undo' ? 'history-target-highlight--undo' : 'history-target-highlight--redo';
       elem.classList.add(cls);
-
-      const rect = elem.getBoundingClientRect();
-      const inView =
-        rect.top >= 0 &&
-        rect.left >= 0 &&
-        rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) &&
-        rect.right <= (window.innerWidth || document.documentElement.clientWidth);
-      setIsHistoryTargetInView(inView);
-    } else {
-      setIsHistoryTargetInView(false);
     }
 
     return () => {
@@ -963,7 +951,6 @@ export const App: React.FC = () => {
             docId={roomState.verifiedDocId}
             isAdmin={roomState.isAdmin}
             roomTitle={roomState.title}
-            expectedParticipants={roomState.expectedParticipants}
             roomStatus={roomState.status}
             mobileMode={new URLSearchParams(window.location.search).get('mobile') === 'true'}
             summaryPublic={roomState.summaryPublic}

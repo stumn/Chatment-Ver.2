@@ -29,8 +29,6 @@ const HALF_INDEX = 2;
 /** 集計に使う操作ログの種類 */
 const RATIO_LOG_TYPES = ['ratio-state', 'split-drag-start', 'split-drag-end', 'ratio-change', 'telomere-click'];
 const POST_LOG_TYPES = ['chat', 'doc-add', 'doc-edit'];
-/** 集計に使うシステムログの種類 */
-const SYSTEM_EVENTS = ['join-doc', 'disconnect', 'server-start'];
 
 // ─── 小さな道具 ───────────────────────────────────────────
 
@@ -292,7 +290,7 @@ function listDays(actionLogs) {
  * サマリーを計算する（純粋な関数）。
  * @param {object} input
  * @param {Array} input.actionLogs  UserActionLog（RATIO_LOG_TYPES と POST_LOG_TYPES）
- * @param {Array} input.systemLogs  SystemLog（SYSTEM_EVENTS）
+ * @param {Array} input.systemLogs  SystemLog（join-doc・disconnect・server-start）
  * @param {string} input.period     'all' または 'YYYY-MM-DD'（日本時間）
  * @param {number} [input.now]      集計した時刻（テスト用）
  */

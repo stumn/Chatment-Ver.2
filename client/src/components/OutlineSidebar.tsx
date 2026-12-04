@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { StreamNodeWithIndex } from '../types';
 import {
   calculateReactionStats,
@@ -147,7 +147,7 @@ export const OutlineSidebar: React.FC<OutlineSidebarProps> = ({
       })
       .map(({ node, index, id }) => {
         const stats = calculateReactionStats(node);
-        const { up: upvotes, down: downvotes, voteScore } = stats;
+        const { voteScore } = stats;
         const isH1 = node.heading === 'h1' || /^[#＃]/.test(node.content ?? '');
 
         const legacyPositiveCount = Object.values(node.reactions ?? {}).filter((emoji) => POSITIVE_REACTIONS.has(emoji)).length;

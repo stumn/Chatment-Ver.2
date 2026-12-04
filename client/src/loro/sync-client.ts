@@ -32,15 +32,12 @@ const RETRY_FIRST_DELAY_MS = 5000;
 const RETRY_MAX_DELAY_MS = 30000;
 
 let socket: Socket | null = null;
-let currentDocId: string | null = null;
 
 /**
  * Initialize the sync client and connect to the server.
  */
 export function initSyncClient(options: SyncClientOptions): () => void {
   const { doc, docId, onRemoteUpdate, onConnectionChange, onUserCountChange, onRatioChange } = options;
-
-  currentDocId = docId;
   onConnectionChange('connecting');
 
   // 終了・非公開のルームでは、自分の変更をサーバーへ送らない（サーバー側でも断られる）
@@ -183,7 +180,6 @@ export function initSyncClient(options: SyncClientOptions): () => void {
       socket.disconnect();
       socket = null;
     }
-    currentDocId = null;
   };
 }
 
