@@ -109,7 +109,9 @@ const OutlineItemRow = React.memo<{
     </button>
   );
 }, (prev, next) => {
+  // ここに書いていない props は、変わっても古い値のまま使われる（新しい props を足したら、ここにも足す）
   return (
+    prev.onJumpToNode === next.onJumpToNode &&
     prev.blockId === next.blockId &&
     prev.index === next.index &&
     prev.text === next.text &&

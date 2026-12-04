@@ -292,7 +292,16 @@ export const ChatMessageComponent: React.FC<ChatMessageProps> = ({
   );
 };
 
+/**
+ * 描画を減らすため、変わったときだけ描き直す props を絞っている。
+ * ここに書いていない props は、変わっても古い値のまま使われてしまうので、
+ * 新しい props を足したときは必ずここにも足すこと。
+ * onToggleMenu・onRequestDelete は毎回作り直されるが、中身はこの投稿（id・index）だけで決まるので比べない。
+ */
 export const ChatMessage = React.memo(ChatMessageComponent, (prevProps, nextProps) => {
+  if (prevProps.doc !== nextProps.doc) return false;
+  if (prevProps.onAfterEdit !== nextProps.onAfterEdit) return false;
+  if (prevProps.onJumpToNode !== nextProps.onJumpToNode) return false;
   if (prevProps.isOwn !== nextProps.isOwn) return false;
   if (prevProps.isMobile !== nextProps.isMobile) return false;
   if (prevProps.readOnly !== nextProps.readOnly) return false;
