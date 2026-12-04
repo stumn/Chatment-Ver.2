@@ -33,9 +33,12 @@ const config = {
   // 止める操作（drag,chat,reaction,edit をカンマ区切りで）。どの操作が重いかを切り分けるときに使う
   disable: (arg('disable', '') || '').split(',').filter(Boolean),
   out: arg('out', null),
+  // ブラウザの CPU プロファイルの保存先（--browser のときだけ）。どの処理が重いかを調べるとき
+  cpuProfile: arg('cpu-profile', null),
 };
 const BASE = `http://127.0.0.1:${config.port}`;
-const CLIENT_DIST = path.join(__dirname, '..', '..', 'client', 'dist');
+// 画面のビルド。関数名を読める形で調べたいときは、別に作ったビルドを BENCH_CLIENT_DIST で指定する
+const CLIENT_DIST = process.env.BENCH_CLIENT_DIST || path.join(__dirname, '..', '..', 'client', 'dist');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...m) => console.log(`[bench ${new Date().toISOString().slice(11, 19)}]`, ...m);
 
@@ -220,7 +223,7 @@ async function main() {
   let browserRaw = null;
   if (browser) {
     const { typeFor } = require('./browser-probe');
-    browserRaw = await typeFor(browser.page, config.duration * 1000);
+    browserRaw = await typeFor(browser.page, config.duration * 1000, { cpuProfilePath: config.cpuProfile });
   } else {
     await wait(config.duration * 1000);
   }
