@@ -1,6 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
 import { setUserActionSender } from './user-action';
+import { RatioList, type RatioDelta } from './ratio-list';
 import type { RatioEntry } from '../types';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
@@ -167,8 +168,15 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket.on('user-count', (count: number) => {
     onUserCountChange?.(count);
   });
+  // 仕切りの位置：入室時などに全員分の一覧、その後は変わった人の分だけが届く
+  const ratioList = new RatioList();
   socket.on('ratioChange', (ratios: RatioEntry[]) => {
-    onRatioChange?.(ratios);
+    ratioList.replace(Array.isArray(ratios) ? ratios : []);
+    onRatioChange?.(ratioList.toArray(docId));
+  });
+  socket.on('ratioDelta', (delta: RatioDelta) => {
+    ratioList.apply(delta);
+    onRatioChange?.(ratioList.toArray(docId));
   });
 
   // Cleanup function

@@ -1,0 +1,129 @@
+{
+  "config": {
+    "users": 200,
+    "duration": 45,
+    "profile": "normal",
+    "seed": 300,
+    "ramp": 20,
+    "warmup": 10,
+    "port": 3263,
+    "browser": true,
+    "botProcs": 2,
+    "disable": [
+      "drag"
+    ],
+    "out": "bench/results/normal-300-content.json"
+  },
+  "server": {
+    "seconds": 46.5,
+    "cpuPercent": 12,
+    "rssMB": 143,
+    "eventLoopDelayMs": {
+      "p50": 0.13,
+      "p99": 13.56,
+      "max": 46.23
+    },
+    "snapshotExportMs": {
+      "count": 43,
+      "avg": 6.57,
+      "p50": 6.43,
+      "p95": 8.68,
+      "p99": 9.58,
+      "max": 9.58
+    },
+    "snapshotBytes": {
+      "count": 43,
+      "avg": 156349.37,
+      "p50": 156515,
+      "p95": 188172,
+      "p99": 190215,
+      "max": 190215
+    },
+    "saves": 43,
+    "outBytes": {
+      "receive-update": 27359486,
+      "(other)": 5318
+    },
+    "inBytes": {
+      "send-update": 153830,
+      "user-action": 100537,
+      "edit-begin": 9955,
+      "receive-update": 1823,
+      "edit-end": 1695,
+      "edit-active": 1462
+    },
+    "sockets": 203
+  },
+  "bots": {
+    "processes": 2,
+    "connected": 200,
+    "cpuPercent": 7.1,
+    "sent": {
+      "send-update": 413,
+      "user-action": 413,
+      "edit-end": 35,
+      "edit-begin": 36,
+      "edit-active": 34
+    },
+    "receivedCount": {
+      "receive-update": 93581
+    },
+    "receivedBytes": {
+      "receive-update": 22192842
+    },
+    "errors": {},
+    "loopDelayMs": {
+      "p50": 0.13350299999999926,
+      "p99": 6.293887000000002,
+      "max": 74.410367
+    }
+  },
+  "probe": {
+    "ackMs": {
+      "count": 186,
+      "avg": 3.31,
+      "p50": 0.7,
+      "p95": 23.16,
+      "p99": 33.47,
+      "max": 40.74
+    },
+    "relayMs": {
+      "count": 46,
+      "avg": 24.89,
+      "p50": 23,
+      "p95": 42,
+      "p99": 48,
+      "max": 48
+    },
+    "relayLost": 0,
+    "receivedPerClient": {
+      "receive-update": {
+        "perSec": 10.1,
+        "bytesPerSec": 2395
+      }
+    }
+  },
+  "browser": {
+    "keyToFrameMs": {
+      "count": 120,
+      "avg": 86.61,
+      "p50": 77,
+      "p95": 226.9,
+      "p99": 282,
+      "max": 297.2
+    },
+    "longTasks": {
+      "count": 265,
+      "totalMs": 16820,
+      "avg": 63.47,
+      "p50": 61,
+      "p95": 84,
+      "p99": 94,
+      "max": 124
+    },
+    "fps": 22.1,
+    "stallsOver100ms": 119,
+    "failedRounds": 0,
+    "pageErrors": []
+  }
+}

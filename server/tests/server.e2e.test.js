@@ -261,13 +261,15 @@ test('仕切りの位置：PC表示の人に配られ、スマホ表示の人に
   const m = await joined(room.docId, { device: 'mobile' });
   let mobileGot = false;
   m.c.on('ratioChange', () => { mobileGot = true; });
+  m.c.on('ratioDelta', () => { mobileGot = true; });
 
+  // 動いた人の分だけが、差分（ratioDelta）として届く
   const got = new Promise((resolve) => {
-    b.c.on('ratioChange', (list) => { if (list.some((r) => r.id === a.c.id)) resolve(list); });
+    b.c.on('ratioDelta', (delta) => { if (a.c.id in delta.set) resolve(delta); });
   });
   a.c.emit('ratioChange', 0.3);
-  const list = await got;
-  assert.deepEqual(list.find((r) => r.id === a.c.id), { id: a.c.id, ratio: 0.3, docId: room.docId });
+  const delta = await got;
+  assert.deepEqual(delta, { set: { [a.c.id]: 0.3 }, removed: [] });
   m.c.emit('ratioChange', 0.9); // スマホからの位置は無視される
   await wait(100);
   assert.equal(mobileGot, false);
@@ -275,6 +277,30 @@ test('仕切りの位置：PC表示の人に配られ、スマホ表示の人に
   assert.deepEqual(srv.realtime.getLiveDistribution(room.docId).groups, [0, 1, 0, 0, 0]);
   assert.ok(srv.realtime.listRatioDocIds().includes(room.docId));
   [a, b, m].forEach(({ c }) => c.disconnect());
+});
+
+test('仕切りの位置：入室した人には全員分の一覧、スマホ表示に切り替えた人は「いなくなった」として届く', async () => {
+  const room = await createRoom();
+  const a = await joined(room.docId);
+  a.c.emit('ratioChange', 0.4);
+  await wait(50);
+
+  // あとから入った人には、入室時に全員分の一覧が届く
+  const c = client();
+  await once(c, 'connect');
+  c.emit('client-device', 'desktop');
+  const full = once(c, 'ratioChange');
+  c.emit('join-doc', { docId: room.docId });
+  const list = await full;
+  assert.deepEqual(list.find((r) => r.id === a.c.id), { id: a.c.id, ratio: 0.4, docId: room.docId });
+
+  // a がスマホ表示に切り替えると、c には「いなくなった」が届く（配信の間引きを待つ）
+  const removed = new Promise((resolve) => {
+    c.on('ratioDelta', (delta) => { if (delta.removed.includes(a.c.id)) resolve(); });
+  });
+  a.c.emit('client-device', 'mobile');
+  await removed;
+  [a.c, c].forEach((s) => s.disconnect());
 });
 
 test('入室前に届いた仕切りの位置も、入室後に反映される', async () => {
