@@ -4,8 +4,12 @@ const { RatioTracker } = require('./lib/ratio-tracker');
 const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
 
-/** 仕切りの位置の配信は、この間隔に1回まで */
-const EMIT_INTERVAL_MS = 500;
+/**
+ * 仕切りの位置の配信は、この間隔に1回まで。
+ * 以前は 0.5秒だったが、変わった人の分だけ配る（ratioDelta）ようにして通信量が約50分の1に
+ * なったので、ほかの人の丸がなめらかに動いて見えるよう 0.1秒にした（ブラウザの送る間隔と同じ）。
+ */
+const EMIT_INTERVAL_MS = 100;
 /** 接続が切れてから、この時間は丸の集計に残す（すぐ戻ってくる人のため） */
 const DISCONNECT_GRACE_PERIOD_MS = 10000;
 
@@ -65,7 +69,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     return status;
   }
 
-  // ─── 仕切りの位置の配信（0.5秒に1回まで） ───
+  // ─── 仕切りの位置の配信（0.1秒に1回まで） ───
   // docId -> タイマー（配信の間引き中）
   const emitTimers = new Map();
 
