@@ -83,15 +83,22 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
    */
   function scheduleEmitRatios(docId) {
     if (!docId || emitTimers.has(docId)) return;
+    /** 変化があれば配る。配ったら true */
     const broadcast = () => {
       const delta = ratios.takeChanges(docId);
       if (delta) io.in(ratioRoomOf(docId)).emit('ratioDelta', delta);
+      return Boolean(delta);
+    };
+    // 間隔を空けてもう一度見る。そのあいだに変化があって配ったなら、さらに間隔を空ける
+    // （動き続けている間は、きっちり EMIT_INTERVAL_MS に1回になる）
+    const arm = () => {
+      emitTimers.set(docId, setTimeout(() => {
+        emitTimers.delete(docId);
+        if (broadcast()) arm();
+      }, EMIT_INTERVAL_MS));
     };
     broadcast();
-    emitTimers.set(docId, setTimeout(() => {
-      emitTimers.delete(docId);
-      broadcast();
-    }, EMIT_INTERVAL_MS));
+    arm();
   }
 
   function emitUserCount(docId) {
