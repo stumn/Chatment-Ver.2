@@ -3,8 +3,13 @@ import { useSplitView } from './useSplitView';
 import { emitClientDevice, emitMobilePanel, emitRatioChange, type ConnectionState } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 
-/** ドラッグ中に仕切りの位置をサーバーへ送る間隔 */
-const DRAG_SEND_INTERVAL_MS = 300;
+/**
+ * ドラッグ中に仕切りの位置をサーバーへ送る間隔。
+ * ほかの人の画面で丸がなめらかに動いて見えるよう、0.1秒ごとに送る（以前は 0.3秒）。
+ * サーバーも 0.1秒に1回まで配る（socket-handlers の EMIT_INTERVAL_MS）。
+ * 比率の記録（ratio-state）は「1秒動かなかったときの値」だけを残すので、送る回数が増えても記録は増えない。
+ */
+const DRAG_SEND_INTERVAL_MS = 100;
 
 /** 仕切りが動いた理由（記録に残す） */
 export type RatioChangeCause = 'jump' | 'telomere';

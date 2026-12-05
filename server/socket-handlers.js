@@ -4,8 +4,12 @@ const { RatioTracker } = require('./lib/ratio-tracker');
 const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
 
-/** 仕切りの位置の配信は、この間隔に1回まで */
-const EMIT_INTERVAL_MS = 500;
+/**
+ * 仕切りの位置の配信は、この間隔に1回まで。
+ * 以前は 0.5秒だったが、変わった人の分だけ配る（ratioDelta）ようにして通信量が約50分の1に
+ * なったので、ほかの人の丸がなめらかに動いて見えるよう 0.1秒にした（ブラウザの送る間隔と同じ）。
+ */
+const EMIT_INTERVAL_MS = 100;
 /** 接続が切れてから、この時間は丸の集計に残す（すぐ戻ってくる人のため） */
 const DISCONNECT_GRACE_PERIOD_MS = 10000;
 
@@ -65,7 +69,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     return status;
   }
 
-  // ─── 仕切りの位置の配信（0.5秒に1回まで） ───
+  // ─── 仕切りの位置の配信（0.1秒に1回まで） ───
   // docId -> タイマー（配信の間引き中）
   const emitTimers = new Map();
 
@@ -79,15 +83,22 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
    */
   function scheduleEmitRatios(docId) {
     if (!docId || emitTimers.has(docId)) return;
+    /** 変化があれば配る。配ったら true */
     const broadcast = () => {
       const delta = ratios.takeChanges(docId);
       if (delta) io.in(ratioRoomOf(docId)).emit('ratioDelta', delta);
+      return Boolean(delta);
+    };
+    // 間隔を空けてもう一度見る。そのあいだに変化があって配ったなら、さらに間隔を空ける
+    // （動き続けている間は、きっちり EMIT_INTERVAL_MS に1回になる）
+    const arm = () => {
+      emitTimers.set(docId, setTimeout(() => {
+        emitTimers.delete(docId);
+        if (broadcast()) arm();
+      }, EMIT_INTERVAL_MS));
     };
     broadcast();
-    emitTimers.set(docId, setTimeout(() => {
-      emitTimers.delete(docId);
-      broadcast();
-    }, EMIT_INTERVAL_MS));
+    arm();
   }
 
   function emitUserCount(docId) {
