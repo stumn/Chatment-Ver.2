@@ -6,13 +6,12 @@ import { loadSnapshot, createAutoSave } from '../loro/local-storage';
 import { LOCAL_KEYS, localStore } from '../utils/storage';
 import {
   initSyncClient,
-  getSocketId,
   login,
   type ConnectionState,
   type RoomStatus,
   type RoomError,
 } from '../loro/sync-client';
-import type { RatioEntry, StreamNodeWithIndex } from '../types';
+import type { StreamNodeWithIndex } from '../types';
 
 export function useLoroDoc(
   userName: string | null,
@@ -25,7 +24,6 @@ export function useLoroDoc(
   const [nodes, setNodes] = useState<StreamNodeWithIndex[]>([]);
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
   const [userCount, setUserCount] = useState<number>(0);
-  const [ratios, setRatios] = useState<RatioEntry[]>([]);
   // ルームの状態。終了・非公開なら閲覧のみ（管理者も書き込めない）
   const [roomStatus, setRoomStatus] = useState<RoomStatus>(initialRoomStatus);
   const isReadOnly = roomStatus !== 'open';
@@ -131,10 +129,6 @@ export function useLoroDoc(
         }
       },
       onUserCountChange: setUserCount,
-      onRatioChange: (ratioArray) => {
-        const myId = getSocketId();
-        setRatios(ratioArray.filter(r => r.id !== myId));
-      },
       onRoomStatusChange: setRoomStatus,
       onRoomError: setRoomError,
       onSyncProblemChange: setHasSyncProblem,
@@ -177,7 +171,6 @@ export function useLoroDoc(
     refreshNodes,
     triggerSave,
     docId,
-    ratios,
     canUndo,
     canRedo,
     nextUndoTarget,

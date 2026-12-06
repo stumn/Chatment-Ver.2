@@ -25,7 +25,7 @@ const PROFILES = {
   normal: { dragEvery: 30, chatEvery: 120, reactionEvery: 30, editEvery: 180 },
   heavy: { dragEvery: 10, chatEvery: 40, reactionEvery: 10, editEvery: 60 },
 };
-const DRAG_SEND_INTERVAL_MS = 100; // 画面と同じ（useSyncedSplitView）
+const DRAG_SEND_INTERVAL_MS = 50; // 画面と同じ（useSyncedSplitView）
 const EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '✨'];
 const PHRASES = [
   'なるほど', 'それは面白い視点ですね', '質問です。いまの例はどういう場面を想定していますか？',
@@ -148,7 +148,7 @@ class Bot {
     if (!this.disable.has('edit')) later(() => this.edit(), nextDelay(p.editEvery));
   }
 
-  /** 仕切りを1〜3秒ドラッグする（画面と同じく 100ms ごとに送り、最後に操作ログ） */
+  /** 仕切りを1〜3秒ドラッグする（画面と同じく 50ms ごとに送り、最後に操作ログ） */
   drag() {
     const start = this.ratio;
     const target = Math.random();

@@ -6,6 +6,13 @@ const NUM_BANDS = 20;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 /**
+ * 配信では位置を 1万分の1 刻みの整数にして送る（0.123456789… より短くなる）。
+ * 画面の高さが 1000px でも 0.1px 刻みなので、見た目は変わらない。
+ * 記録（ratio-state）やスナップショットには、ここで丸める前の値を使う。
+ */
+const RATIO_SCALE = 10000;
+
+/**
  * 参加者ごとの仕切りの位置（ratio）をメモリに覚えておく。
  * 丸の共有（ratioChange / ratioDelta の配信）とスナップショットで使う。
  *
@@ -13,16 +20,21 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
  * ルームごとに覚えておき、takeChanges で取り出す。全員の一覧（ratios）を送るのは
  * 入室したときなど、ブラウザが一覧を持っていないときだけにする。
  *
+ * 配信では、socketId（20文字）の代わりに、接続ごとに振る短い番号（key）を使う。
+ * 毎秒20回配るので、1人分を短くするほど通信量が減る。
+ *
  * 以前は socketId だけで引ける形だったため、1つのルームを数えるたびに
  * 全ルームの全員を走査していた。ルームごとの一覧も持ち、そのルームの人だけを見る。
  */
 class RatioTracker {
   constructor() {
-    /** socketId -> { ratio, docId, disconnectTimer } */
+    /** socketId -> { ratio, docId, key, disconnectTimer } */
     this.entries = new Map();
+    /** 次に振る番号 */
+    this.nextKey = 1;
     /** docId -> Set<socketId> */
     this.byDoc = new Map();
-    /** docId -> Map<socketId, ratio | null>（前回の配信からの変化。null はいなくなった人） */
+    /** docId -> Map<key, ratio | null>（前回の配信からの変化。null はいなくなった人） */
     this.changes = new Map();
   }
 
@@ -39,17 +51,23 @@ class RatioTracker {
       existing.ratio = ratio;
       if (prevDocId !== docId) {
         this.unindex(socketId, prevDocId);
-        this.recordChange(prevDocId, socketId, null);
+        this.recordChange(prevDocId, existing.key, null);
         existing.docId = docId;
         this.index(socketId, docId);
       }
-      if (changed) this.recordChange(docId, socketId, ratio);
+      if (changed) this.recordChange(docId, existing.key, ratio);
       return prevDocId !== docId ? prevDocId : null;
     }
-    this.entries.set(socketId, { ratio, docId, disconnectTimer: null });
+    const key = this.nextKey++;
+    this.entries.set(socketId, { ratio, docId, key, disconnectTimer: null });
     this.index(socketId, docId);
-    this.recordChange(docId, socketId, ratio);
+    this.recordChange(docId, key, ratio);
     return null;
+  }
+
+  /** その接続に振った番号（配信で使う）。記録がなければ null */
+  keyOf(socketId) {
+    return this.entries.get(socketId)?.key ?? null;
   }
 
   has(socketId) {
@@ -69,7 +87,7 @@ class RatioTracker {
     if (entry.disconnectTimer) clearTimeout(entry.disconnectTimer);
     this.entries.delete(socketId);
     this.unindex(socketId, entry.docId);
-    this.recordChange(entry.docId, socketId, null);
+    this.recordChange(entry.docId, entry.key, null);
     return entry.docId;
   }
 
@@ -95,31 +113,33 @@ class RatioTracker {
     }
   }
 
-  /** ルームの全員の位置（ブラウザへ配る形） */
+  /** ルームの全員の位置（入室時などにブラウザへ配る形）。k は配信で使う番号 */
   ratios(docId) {
     const result = [];
     for (const socketId of this.byDoc.get(docId) || []) {
-      const { ratio } = this.entries.get(socketId);
-      if (typeof ratio === 'number') result.push({ id: socketId, ratio, docId });
+      const { ratio, key } = this.entries.get(socketId);
+      if (typeof ratio === 'number') result.push({ id: socketId, k: key, ratio, docId });
     }
     return result;
   }
 
   /**
    * 前回取り出してからの変化を取り出す（取り出した分は消える）。変化がなければ null。
-   * set: { socketId: ratio }（動いた人・新しく来た人）、removed: [socketId]（いなくなった人）
+   * 毎秒20回配るので、短い形にする：
+   *   s: [番号, 位置, 番号, 位置, …]（動いた人・新しく来た人。位置は 1万分の1 刻みの整数）
+   *   x: [番号, …]（いなくなった人。いなければ省く）
    */
   takeChanges(docId) {
     const pending = this.changes.get(docId);
     if (!pending) return null;
     this.changes.delete(docId);
-    const set = {};
-    const removed = [];
-    for (const [socketId, ratio] of pending) {
-      if (ratio === null) removed.push(socketId);
-      else set[socketId] = ratio;
+    const s = [];
+    const x = [];
+    for (const [key, ratio] of pending) {
+      if (ratio === null) x.push(key);
+      else s.push(key, Math.round(clamp01(ratio) * RATIO_SCALE));
     }
-    return { set, removed };
+    return x.length > 0 ? { s, x } : { s };
   }
 
   /**
@@ -142,14 +162,14 @@ class RatioTracker {
     return [...this.byDoc.keys()];
   }
 
-  recordChange(docId, socketId, ratio) {
+  recordChange(docId, key, ratio) {
     if (!docId) return;
     let pending = this.changes.get(docId);
     if (!pending) {
       pending = new Map();
       this.changes.set(docId, pending);
     }
-    pending.set(socketId, ratio);
+    pending.set(key, ratio);
   }
 
   index(socketId, docId) {
@@ -170,4 +190,4 @@ class RatioTracker {
   }
 }
 
-module.exports = { RatioTracker, NUM_BANDS };
+module.exports = { RatioTracker, NUM_BANDS, RATIO_SCALE };

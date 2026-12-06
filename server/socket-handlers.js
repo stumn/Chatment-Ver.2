@@ -5,11 +5,13 @@ const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
 
 /**
- * 仕切りの位置の配信は、この間隔に1回まで。
+ * 仕切りの位置の配信は、この間隔に1回まで（毎秒20回）。
  * 以前は 0.5秒だったが、変わった人の分だけ配る（ratioDelta）ようにして通信量が約50分の1に
- * なったので、ほかの人の丸がなめらかに動いて見えるよう 0.1秒にした（ブラウザの送る間隔と同じ）。
+ * なったので、隣の人の実際の動きを再現できるよう 0.05秒にした（ブラウザの送る間隔と同じ）。
+ * ブラウザ側では、届いた位置のあいだを毎秒60コマで補って動かす。
+ * 毎秒20回・受け取った側で補間、はオンラインゲームや共同編集のカーソル共有で一般的な組み合わせ。
  */
-const EMIT_INTERVAL_MS = 100;
+const EMIT_INTERVAL_MS = 50;
 /** 接続が切れてから、この時間は丸の集計に残す（すぐ戻ってくる人のため） */
 const DISCONNECT_GRACE_PERIOD_MS = 10000;
 
@@ -109,6 +111,12 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
   /** 仕切りの比率を共有用メモリに反映し、配信と記録をする */
   function applyRatio(socket, clamped) {
     const movedFrom = ratios.set(socket.id, socket.docId, clamped);
+    // 配信で使う番号を本人に伝える（ブラウザは自分の丸を、届いた一覧から外すのに使う）
+    const key = ratios.keyOf(socket.id);
+    if (socket.ratioKey !== key) {
+      socket.ratioKey = key;
+      socket.emit('ratioKey', key);
+    }
     if (movedFrom) scheduleEmitRatios(movedFrom);
     scheduleEmitRatios(socket.docId);
     // スマホは仕切りを使わないので、タブ切り替え（mobile-panel）のほうで記録する

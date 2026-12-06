@@ -155,6 +155,11 @@
   transform: translateY(-50%) scale(1.1);
 }
 
+/* 今動かしている人の丸：位置は毎コマ書き換えるので、帯の丸より手前に出す */
+.telomere-live {
+  z-index: 110;
+}
+
 /* 1〜3人の横並び丸 (元の12pxサイズに復元) */
 .telomere-dots-row {
   display: flex;

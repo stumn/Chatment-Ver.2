@@ -1,6 +1,5 @@
 import React from 'react';
 import { Telomere } from './Telomere';
-import type { RatioEntry } from '../types';
 
 interface SplitViewProps {
   ratio: number;
@@ -9,7 +8,6 @@ interface SplitViewProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   docPanel: React.ReactNode;
   chatPanel: React.ReactNode;
-  ratios?: RatioEntry[];
   onSelectRatio: (ratio: number) => void;
   isDragging?: boolean;
 }
@@ -21,7 +19,6 @@ export const SplitView: React.FC<SplitViewProps> = ({
   containerRef,
   docPanel,
   chatPanel,
-  ratios,
   onSelectRatio,
   isDragging,
 }) => {
@@ -45,7 +42,6 @@ export const SplitView: React.FC<SplitViewProps> = ({
         {chatPanel}
       </div>
       <Telomere
-        ratios={ratios}
         myRatio={ratio}
         onSelectRatio={onSelectRatio}
         isDragging={isDragging}
