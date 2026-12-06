@@ -152,7 +152,10 @@ class Bot {
   drag() {
     const start = this.ratio;
     const target = Math.random();
-    const steps = 3 + Math.floor(Math.random() * 7);
+    // ドラッグの長さ（1〜3秒）を先に決め、送る間隔で割って送る回数にする
+    // （以前は回数を固定していたため、送る間隔を短くするとドラッグも短くなっていた）
+    const durationMs = 1000 + Math.random() * 2000;
+    const steps = Math.max(1, Math.round(durationMs / DRAG_SEND_INTERVAL_MS));
     this.emit('user-action', { type: 'split-drag-start', actionDetails: '仕切り位置ドラッグ開始', before: Number(start.toFixed(3)) });
     for (let s = 1; s <= steps; s++) {
       later(() => {
