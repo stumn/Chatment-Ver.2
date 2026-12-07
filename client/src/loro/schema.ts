@@ -271,14 +271,10 @@ export function insertDocNodeAfter(
   emphasis?: number,
   indent?: number,
   heading?: 'h1' | null,
-  subAuthorInfo?: AuthorInfo | null,
-  options?: { consumeTrailingBlank?: boolean }
+  subAuthorInfo?: AuthorInfo | null
 ): void {
   const stream = getStream(doc);
   const insertPos = targetIndex >= 0 ? targetIndex + 1 : stream.length;
-  // 新しい行のすぐ下から文書の最後までが空の行なら、その空の行を1つ使ったことにする
-  // （行を分けても空の行のかたまりが減らず、下へずれていくだけになるのを防ぐ）
-  const consumeBlank = !!options?.consumeTrailingBlank && countTrailingEmptyDocs(stream) >= stream.length - insertPos;
   const nodeMap = stream.insertContainer(insertPos, new LoroMap());
   nodeMap.set('type', 'doc');
   if (emphasis !== undefined) {
@@ -307,7 +303,6 @@ export function insertDocNodeAfter(
   nodeMap.set('timestamp', Date.now());
   nodeMap.setContainer('reactions', new LoroMap());
   nodeMap.setContainer('emojiReactions', new LoroMap());
-  if (consumeBlank) consumeTrailingEmptyDoc(stream);
   doc.commit({ message: `doc:${initialAuthorInfo.displayName || 'unknown'}:${blockId}:${text}` });
   emitUserAction({
     type: 'doc-add',
@@ -317,33 +312,6 @@ export function insertDocNodeAfter(
     before: null,
     after: null,
   });
-}
-
-/**
- * ドキュメントで行末の Enter を押したとき、すぐ下の行が空の行なら、新しい行を作らずにその行を使う。
- * 字下げと強調は、新しい行を作ったときと同じになるよう、空の行のほうに合わせる。
- * 使えたら true（呼び出し側はその行へカーソルを移す）、すぐ下が空の行でなければ false。
- */
-export function reuseNextEmptyDocLine(
-  doc: LoroDoc,
-  targetIndex: number,
-  emphasis: number,
-  indent: number
-): boolean {
-  const stream = getStream(doc);
-  const next = stream.get(targetIndex + 1) as LoroMap | null;
-  if (!isEmptyDocBlock(next) || !next) return false;
-  let changed = false;
-  if (((next.get('indent') as number) || 0) !== indent) {
-    next.set('indent', indent);
-    changed = true;
-  }
-  if (((next.get('emphasis') as number) || 0) !== emphasis) {
-    next.set('emphasis', emphasis);
-    changed = true;
-  }
-  if (changed) doc.commit({ message: 'system:prepare-empty-line' });
-  return true;
 }
 
 /**
