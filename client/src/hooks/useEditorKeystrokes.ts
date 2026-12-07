@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, reuseNextEmptyDocLine, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
@@ -631,7 +631,16 @@ export function useEditorKeystrokes({
         const nextMainAuthor = isSplitByOwner ? currentAuthorInfo : originalAuthor;
         const nextSubAuthor = hasSubstantialAfter && !isSplitByOwner ? currentAuthorInfo : null;
 
-        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor);
+        // 行末の Enter で、すぐ下が空の行なら、新しい行は作らずにその行へ移る
+        // （空の行が上から順に埋まっていくように。作ると空の行のかたまりが下へずれるだけになる）
+        if (textAfterCursor.length === 0 && reuseNextEmptyDocLine(doc, index, nextEmphasis, nextIndent)) {
+          onAfterEdit();
+          setTimeout(() => focusNextBlock(1), 50);
+          return;
+        }
+
+        // 行の途中で分けたときは新しい行を作る。すぐ下から最後までが空の行なら、そのうち1つを使ったことにする
+        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor, { consumeTrailingBlank: true });
         onAfterEdit();
         setTimeout(() => focusNextBlock(1), 50);
       }

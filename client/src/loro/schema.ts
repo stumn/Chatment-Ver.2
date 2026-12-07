@@ -82,9 +82,6 @@ function readSubAuthors(nodeMap: LoroMap): AuthorInfo[] {
   return [];
 }
 
-/**
- * Add a chat node to the stream.
- */
 /** LoroMapが空のdocブロックかどうかを判定するヘルパー */
 const isEmptyDocBlock = (map: LoroMap | null): boolean => {
   if (!map) return false;
@@ -93,169 +90,102 @@ const isEmptyDocBlock = (map: LoroMap | null): boolean => {
   return !text || text.length === 0;
 };
 
-/**
- * 状況に応じて、最初の空docブロックをチャットノードに上書き変換して再利用を試みる。
- * 上書きが成功した場合は true, そうでなければ false を返す。
- */
-function tryOverwriteEmptyDocBlock(
-  doc: LoroDoc,
-  stream: LoroMovableList,
-  content: string,
-  authorInfo: AuthorInfo
-): boolean {
-  const length = stream.length;
-  if (length === 0) return false;
+/** 空の行（docブロック）を pos に差し込む */
+function insertEmptyDocAt(stream: LoroMovableList, pos: number): void {
+  const emptyDocMap = stream.insertContainer(pos, new LoroMap());
+  emptyDocMap.set('type', 'doc');
+  emptyDocMap.setContainer('content', new LoroText());
+  emptyDocMap.set('blockId', `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  writeAuthorInfo(emptyDocMap, EMPTY_AUTHOR);
+  emptyDocMap.set('timestamp', Date.now());
+  emptyDocMap.setContainer('reactions', new LoroMap());
+  emptyDocMap.setContainer('emojiReactions', new LoroMap());
+}
 
-  let firstEmptyDocIdx = -1;
-  let nonEmptyCount = 0;
-
-  for (let i = 0; i < length; i++) {
-    const m = stream.get(i) as LoroMap;
-    if (!m) continue;
-    if (isEmptyDocBlock(m)) {
-      if (firstEmptyDocIdx === -1) firstEmptyDocIdx = i;
-    } else {
-      // chat型 or 内容のあるdoc型 = 非空ブロック
-      const t = m.get('content') as LoroText | null;
-      if (t && t.length > 0) nonEmptyCount++;
-      else if ((m.get('type') as string) === 'chat') nonEmptyCount++;
-    }
+/** 文書の末尾に続く空の行の数 */
+function countTrailingEmptyDocs(stream: LoroMovableList): number {
+  let count = 0;
+  for (let i = stream.length - 1; i >= 0; i--) {
+    if (!isEmptyDocBlock(stream.get(i) as LoroMap)) break;
+    count++;
   }
-
-  // 「内容のあるブロックが0件」かつ「空docが1件以上ある」場合、上書き処理を行う
-  if (nonEmptyCount === 0 && firstEmptyDocIdx !== -1) {
-    const targetMap = stream.get(firstEmptyDocIdx) as LoroMap;
-    const chatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    targetMap.set('blockId', chatId);
-    targetMap.set('type', 'chat');
-    targetMap.set('indent', 0);
-    targetMap.set('emphasis', 0);
-    writeSubAuthors(targetMap, []);
-    writeAuthorInfo(targetMap, authorInfo);
-    targetMap.set('timestamp', Date.now());
-
-    let loroText = targetMap.get('content') as LoroText | null;
-    if (!loroText) {
-      loroText = targetMap.setContainer('content', new LoroText());
-    }
-    loroText.insert(0, content);
-
-    try {
-      targetMap.getOrCreateContainer('reactions', new LoroMap());
-    } catch {
-      targetMap.setContainer('reactions', new LoroMap());
-    }
-    try {
-      targetMap.getOrCreateContainer('emojiReactions', new LoroMap());
-    } catch {
-      targetMap.setContainer('emojiReactions', new LoroMap());
-    }
-
-    if (/^[#＃]/.test(content)) {
-      targetMap.set('heading', 'h1');
-    }
-
-    // 変換後に空docが残っているか確認。なければ末尾に追加する。
-    let hasEmptyDocAfter = false;
-    for (let i = firstEmptyDocIdx + 1; i < stream.length; i++) {
-      if (isEmptyDocBlock(stream.get(i) as LoroMap)) {
-        hasEmptyDocAfter = true;
-        break;
-      }
-    }
-    if (!hasEmptyDocAfter) {
-      const emptyDocMap = stream.insertContainer(stream.length, new LoroMap());
-      emptyDocMap.set('type', 'doc');
-      emptyDocMap.setContainer('content', new LoroText());
-      emptyDocMap.set('blockId', `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-      writeAuthorInfo(emptyDocMap, EMPTY_AUTHOR);
-      emptyDocMap.set('timestamp', Date.now());
-      emptyDocMap.setContainer('reactions', new LoroMap());
-      emptyDocMap.setContainer('emojiReactions', new LoroMap());
-    }
-
-    doc.commit({ message: `chat:${authorInfo.displayName}:${chatId}:${content}` });
-    emitUserAction({
-      type: 'chat',
-      targetId: chatId,
-      contentPreview: content.substring(0, 100),
-      actionDetails: `チャットメッセージの送信: "${content}"`,
-      before: null,
-      after: null,
-    });
-    return true;
-  }
-
-  return false;
+  return count;
 }
 
 /**
- * 前後の空行（パディング）を制御した上で、チャットを新規挿入する。
+ * 末尾の空の行を1つ使ったことにする（いちばん最後の空の行を消す）。
+ * 末尾の空の行が2つ以上あるときだけ消し、入力用の空の行は必ず1つ残す。
+ *
+ * 消すのは「いちばん最後」の行にしている。最後の行に書き始めると、その下に新しい空の行が
+ * すぐ作られる（useEditorKeystrokes の handleInput）ので、最後の行はほかの人が書きかけで
+ * ある見込みがいちばん低いため。
  */
-function insertChatWithPadding(
+export function consumeTrailingEmptyDoc(stream: LoroMovableList): boolean {
+  if (countTrailingEmptyDocs(stream) < 2) return false;
+  stream.delete(stream.length - 1, 1);
+  return true;
+}
+
+/**
+ * 中身のある最後の行の位置（すべて空の行なら -1）。
+ * チャットは中身が空でも「中身のある行」として扱う。
+ */
+function lastContentIndex(stream: LoroMovableList): number {
+  for (let i = stream.length - 1; i >= 0; i--) {
+    const m = stream.get(i) as LoroMap | null;
+    if (m && !isEmptyDocBlock(m)) return i;
+  }
+  return -1;
+}
+
+/**
+ * 直前の行に続けて書いた投稿か（＝間を空けずに詰めてよいか）。
+ * 直前の行がチャットで、しかもそれが文書の中でいちばん新しいチャットのときだけ「続き」とみなす。
+ * 直前がドキュメントから書いた行のときや、ほかの場所にもっと新しいチャットがあるときは、
+ * 話の流れが切れているとみなし、空の行を1行だけはさむ。
+ */
+function isContinuousChat(stream: LoroMovableList, prevIdx: number): boolean {
+  if (prevIdx < 0) return true; // 文書の先頭：前に空ける必要はない
+  const prevNode = stream.get(prevIdx) as LoroMap;
+  if (!prevNode || (prevNode.get('type') as string) !== 'chat') return false;
+  const prevTimestamp = (prevNode.get('timestamp') as number) ?? 0;
+  for (let i = 0; i < stream.length; i++) {
+    if (i === prevIdx) continue;
+    const m = stream.get(i) as LoroMap;
+    if (!m || (m.get('type') as string) !== 'chat') continue;
+    if (((m.get('timestamp') as number) ?? 0) > prevTimestamp) return false;
+  }
+  return true;
+}
+
+/**
+ * Add a chat node to the stream.
+ *
+ * 空の行は上から順に使う。
+ * - 中身のある最後の行のすぐ下に入れる（続けての投稿なら間を空けず、流れが切れていれば空の行を1行だけはさむ）。
+ * - 入れた分だけ末尾の空の行を1つ減らす（入力用の空の行は必ず1つ残す）。
+ *
+ * 空の行をチャットに書き換えるのではなく、新しい行を差し込んで末尾の空の行を消している。
+ * 空の行はほかの人が書きかけのことがあり、書き換えるとその人の入力が消えてしまうため。
+ * 差し込むだけなら、書きかけの行は下にずれるだけで残る。
+ */
+export function addChatNode(
   doc: LoroDoc,
-  stream: LoroMovableList,
   content: string,
   authorInfo: AuthorInfo
 ): void {
-  const length = stream.length;
-  let insertChatPos = length;
-  let appendEmptyDoc = true;
-  let prependEmptyDoc = true;
+  const stream = getStream(doc);
 
-  if (length > 0) {
-    const lastNode = stream.get(length - 1) as LoroMap;
-    if (isEmptyDocBlock(lastNode)) {
-      // 最後のブロックが空docブロックの場合、その前にchatを挿入
-      insertChatPos = length - 1;
-      appendEmptyDoc = false;
-    }
+  const prevIdx = lastContentIndex(stream);
+  const gap = isContinuousChat(stream, prevIdx) ? 0 : 1;
+  const emptiesAfterPrev = stream.length - 1 - prevIdx;
 
-    // insertChatPos の直前が空docブロックまたは連続chatかを判定
-    if (insertChatPos > 0) {
-      const prevNode = stream.get(insertChatPos - 1) as LoroMap;
-      if (isEmptyDocBlock(prevNode)) {
-        // 直前が空docブロック → 前に空行不要
-        prependEmptyDoc = false;
-      } else if (prevNode && (prevNode.get('type') as string) === 'chat') {
-        // 直前がchat型のとき、gap検出を行う
-        const prevTimestamp = (prevNode.get('timestamp') as number) ?? 0;
-        let hasNewerChatElsewhere = false;
-        for (let i = 0; i < stream.length; i++) {
-          const m = stream.get(i) as LoroMap;
-          if (!m || m === prevNode) continue;
-          if ((m.get('type') as string) !== 'chat') continue;
-          const t = (m.get('timestamp') as number) ?? 0;
-          if (t > prevTimestamp) {
-            hasNewerChatElsewhere = true;
-            break;
-          }
-        }
-        if (!hasNewerChatElsewhere) {
-          // ストリーム上の直前chatが最新のchat → 連続投稿
-          prependEmptyDoc = false;
-        }
-      }
-    } else {
-      // 先頭に挿入する場合は前に空行不要
-      prependEmptyDoc = false;
-    }
-  } else {
-    // ストリームが空の場合は前に空行不要
-    prependEmptyDoc = false;
+  // はさむ空の行が足りなければ足す
+  for (let i = emptiesAfterPrev; i < gap; i++) {
+    insertEmptyDocAt(stream, stream.length);
   }
 
-  // チャットの直前に空docブロックを追加
-  if (prependEmptyDoc) {
-    const emptyBeforeMap = stream.insertContainer(insertChatPos, new LoroMap());
-    emptyBeforeMap.set('type', 'doc');
-    emptyBeforeMap.setContainer('content', new LoroText());
-    emptyBeforeMap.set('blockId', `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-    writeAuthorInfo(emptyBeforeMap, EMPTY_AUTHOR);
-    emptyBeforeMap.set('timestamp', Date.now());
-    insertChatPos += 1;
-  }
-
+  const insertChatPos = prevIdx + 1 + gap;
   const chatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const nodeMap = stream.insertContainer(insertChatPos, new LoroMap());
   nodeMap.set('blockId', chatId);
@@ -273,20 +203,11 @@ function insertChatWithPadding(
     nodeMap.set('heading', 'h1');
   }
 
-  // チャットの直後に空docブロックを追加（既になければ）
-  if (appendEmptyDoc) {
-    const emptyPos = insertChatPos + 1;
-    const nextNode = emptyPos < stream.length + 1 ? (stream.get(emptyPos) as LoroMap | null) : null;
-    if (!isEmptyDocBlock(nextNode)) {
-      const emptyDocMap = stream.insertContainer(emptyPos, new LoroMap());
-      emptyDocMap.set('type', 'doc');
-      emptyDocMap.setContainer('content', new LoroText());
-      emptyDocMap.set('blockId', `blk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
-      writeAuthorInfo(emptyDocMap, EMPTY_AUTHOR);
-      emptyDocMap.set('timestamp', Date.now());
-      emptyDocMap.setContainer('reactions', new LoroMap());
-      emptyDocMap.setContainer('emojiReactions', new LoroMap());
-    }
+  // チャットの下には入力用の空の行を必ず1つ残す。多すぎる分は1つ使ったことにする
+  if (countTrailingEmptyDocs(stream) === 0) {
+    insertEmptyDocAt(stream, stream.length);
+  } else {
+    consumeTrailingEmptyDoc(stream);
   }
 
   doc.commit({ message: `chat:${authorInfo.displayName}:${chatId}:${content}` });
@@ -298,25 +219,6 @@ function insertChatWithPadding(
     before: null,
     after: null,
   });
-}
-
-/**
- * Add a chat node to the stream.
- */
-export function addChatNode(
-  doc: LoroDoc,
-  content: string,
-  authorInfo: AuthorInfo
-): void {
-  const stream = getStream(doc);
-
-  // 1. 上書き可能な空docがあれば、上書き再利用を試みる
-  if (tryOverwriteEmptyDocBlock(doc, stream, content, authorInfo)) {
-    return;
-  }
-
-  // 2. 通常の新規チャット挿入
-  insertChatWithPadding(doc, stream, content, authorInfo);
 }
 
 /**
@@ -345,10 +247,14 @@ export function insertDocNodeAfter(
   emphasis?: number,
   indent?: number,
   heading?: 'h1' | null,
-  subAuthorInfo?: AuthorInfo | null
+  subAuthorInfo?: AuthorInfo | null,
+  options?: { consumeTrailingBlank?: boolean }
 ): void {
   const stream = getStream(doc);
   const insertPos = targetIndex >= 0 ? targetIndex + 1 : stream.length;
+  // 新しい行のすぐ下から文書の最後までが空の行なら、その空の行を1つ使ったことにする
+  // （行を分けても空の行のかたまりが減らず、下へずれていくだけになるのを防ぐ）
+  const consumeBlank = !!options?.consumeTrailingBlank && countTrailingEmptyDocs(stream) >= stream.length - insertPos;
   const nodeMap = stream.insertContainer(insertPos, new LoroMap());
   nodeMap.set('type', 'doc');
   if (emphasis !== undefined) {
@@ -377,6 +283,7 @@ export function insertDocNodeAfter(
   nodeMap.set('timestamp', Date.now());
   nodeMap.setContainer('reactions', new LoroMap());
   nodeMap.setContainer('emojiReactions', new LoroMap());
+  if (consumeBlank) consumeTrailingEmptyDoc(stream);
   doc.commit({ message: `doc:${initialAuthorInfo.displayName || 'unknown'}:${blockId}:${text}` });
   emitUserAction({
     type: 'doc-add',
@@ -386,6 +293,33 @@ export function insertDocNodeAfter(
     before: null,
     after: null,
   });
+}
+
+/**
+ * ドキュメントで行末の Enter を押したとき、すぐ下の行が空の行なら、新しい行を作らずにその行を使う。
+ * 字下げと強調は、新しい行を作ったときと同じになるよう、空の行のほうに合わせる。
+ * 使えたら true（呼び出し側はその行へカーソルを移す）、すぐ下が空の行でなければ false。
+ */
+export function reuseNextEmptyDocLine(
+  doc: LoroDoc,
+  targetIndex: number,
+  emphasis: number,
+  indent: number
+): boolean {
+  const stream = getStream(doc);
+  const next = stream.get(targetIndex + 1) as LoroMap | null;
+  if (!isEmptyDocBlock(next) || !next) return false;
+  let changed = false;
+  if (((next.get('indent') as number) || 0) !== indent) {
+    next.set('indent', indent);
+    changed = true;
+  }
+  if (((next.get('emphasis') as number) || 0) !== emphasis) {
+    next.set('emphasis', emphasis);
+    changed = true;
+  }
+  if (changed) doc.commit({ message: 'system:prepare-empty-line' });
+  return true;
 }
 
 /**
