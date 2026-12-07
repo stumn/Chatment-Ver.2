@@ -42,7 +42,33 @@ function addPost(doc, {
   doc.commit();
 }
 
-function createFixture(roomEntries = []) {
+// 連携APIが使う問い合わせの形（$in・$nin・$gt、sort・limit・lean）だけに対応する偽物
+function createFakeActionLog(entries = []) {
+  const logs = entries.map((entry, i) => ({ _id: { toString: () => entry.id || `log-${i}` }, ...entry }));
+  const matches = (log, query) => Object.entries(query).every(([key, cond]) => {
+    const value = key.split('.').reduce((v, k) => (v == null ? undefined : v[k]), log);
+    if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+      if (cond.$in && !cond.$in.includes(value)) return false;
+      if (cond.$nin && cond.$nin.includes(value)) return false;
+      if (cond.$gt && !(value > cond.$gt)) return false;
+      return true;
+    }
+    return value === cond;
+  });
+  return {
+    find(query) {
+      let result = logs.filter(log => matches(log, query));
+      const chain = {
+        sort() { result = [...result].sort((a, b) => b.timestamp - a.timestamp); return chain; },
+        limit(n) { result = result.slice(0, n); return chain; },
+        lean() { return Promise.resolve(result); },
+      };
+      return chain;
+    },
+  };
+}
+
+function createFixture(roomEntries = [], actionLogs = []) {
   const rooms = roomEntries.map(({ docId, status = 'open' }) => ({ docId, status }));
   const docs = new Map();
   const requestedDocIds = [];
@@ -65,10 +91,10 @@ function createFixture(roomEntries = []) {
     return docs.get(docId);
   };
 
-  return { Room, getOrCreateDoc, requestedDocIds };
+  return { Room, UserActionLog: createFakeActionLog(actionLogs), getOrCreateDoc, requestedDocIds };
 }
 
-async function startServer(fixture) {
+async function startServer(fixture, path = 'posts') {
   const app = express();
   registerIntegrationRoutes(app, fixture);
   const server = await new Promise((resolve, reject) => {
@@ -76,7 +102,7 @@ async function startServer(fixture) {
     instance.once('error', reject);
   });
   servers.push(server);
-  return `http://127.0.0.1:${server.address().port}/api/integration/posts`;
+  return `http://127.0.0.1:${server.address().port}/api/integration/${path}`;
 }
 
 async function getPosts(url, options = {}) {
@@ -222,6 +248,63 @@ test('INTEGRATION_ROOM limits results to that room and rejects other rooms', asy
   const otherRoom = await getAuthorizedPosts(`${url}?room=room-2`);
   assert.equal(otherRoom.response.status, 404);
   assert.equal(fixture.requestedDocIds.includes('room-2'), false);
+});
+
+function reactionLog({ id, docId = 'room-1', author = '田中', emoji = '⇧', at = timestamp, type = 'reaction' }) {
+  return { id, docId, type, author, after: emoji === null ? null : { emoji }, timestamp: new Date(at) };
+}
+
+test('reactions: returns agree/disagree only, newest first, with the same user id as posts', async () => {
+  process.env.INTEGRATION_TOKEN = 'test-token';
+  process.env.INTEGRATION_USER_SALT = 'test-salt';
+  const fixture = createFixture([{
+    docId: 'room-1',
+    posts: [{ blockId: 'post-1', content: '本文', realName: '田中', timestamp }],
+  }], [
+    reactionLog({ id: 'agree', emoji: '⇧', at: timestamp - 2000 }),
+    reactionLog({ id: 'disagree', emoji: '⇩', at: timestamp - 1000 }),
+    reactionLog({ id: 'cancel', emoji: null, at: timestamp }),
+    reactionLog({ id: 'other-emoji', emoji: '👍', at: timestamp }),
+    reactionLog({ id: 'emoji-type', type: 'emoji-reaction', at: timestamp }),
+    reactionLog({ id: 'not-logged-in', author: 'unknown', at: timestamp }),
+  ]);
+  const postsUrl = await startServer(fixture);
+  const url = postsUrl.replace(/posts$/, 'reactions');
+
+  const { response, body } = await getAuthorizedPosts(url);
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.map(r => r.id), ['disagree', 'agree']);
+  assert.deepEqual(Object.keys(body[0]).sort(), ['id', 'room', 'time', 'user']);
+  assert.equal(body[1].time, '2026-12-10T13:05:10+09:00');
+  assert.equal(body[0].room, 'room-1');
+  const posts = await getAuthorizedPosts(postsUrl);
+  assert.equal(body[0].user, posts.body[0].user);
+  assert.equal(JSON.stringify(body).includes('田中'), false);
+});
+
+test('reactions: since, limit, auth, and INTEGRATION_ROOM behave like posts', async () => {
+  process.env.INTEGRATION_TOKEN = 'test-token';
+  process.env.INTEGRATION_USER_SALT = 'test-salt';
+  process.env.INTEGRATION_ROOM = 'room-1';
+  const url = await startServer(createFixture(
+    [{ docId: 'room-1' }, { docId: 'room-2' }],
+    [
+      reactionLog({ id: 'old', at: timestamp - 60000 }),
+      reactionLog({ id: 'new1', at: timestamp }),
+      reactionLog({ id: 'new2', at: timestamp + 1000 }),
+      reactionLog({ id: 'other-room', docId: 'room-2', at: timestamp + 2000 }),
+    ],
+  ), 'reactions');
+
+  assert.equal((await getPosts(url)).response.status, 401);
+  const all = await getAuthorizedPosts(url);
+  assert.deepEqual(all.body.map(r => r.id), ['new2', 'new1', 'old']);
+  const since = await getAuthorizedPosts(`${url}?since=${encodeURIComponent('2026-12-10T13:05:00+09:00')}`);
+  assert.deepEqual(since.body.map(r => r.id), ['new2', 'new1']);
+  const limited = await getAuthorizedPosts(`${url}?limit=1`);
+  assert.deepEqual(limited.body.map(r => r.id), ['new2']);
+  assert.equal((await getAuthorizedPosts(`${url}?room=room-2`)).response.status, 404);
+  assert.equal((await getAuthorizedPosts(`${url}?since=not-a-date`)).response.status, 400);
 });
 
 test('describeIntegrationConfig reports presence without revealing secret values', () => {

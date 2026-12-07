@@ -42,7 +42,11 @@ function createApp({ models, docs, loggers, realtime, onManualSnapshot, clientDi
     res.json({ status: 'ok', timestamp: Date.now() });
   });
 
-  registerIntegrationRoutes(app, { Room: models.Room, getOrCreateDoc: docs.getOrCreateDoc });
+  registerIntegrationRoutes(app, {
+    Room: models.Room,
+    UserActionLog: models.UserActionLog,
+    getOrCreateDoc: docs.getOrCreateDoc,
+  });
 
   // 静的ファイルの配信はAPIルートより後に置く
   if (clientDistPath) {

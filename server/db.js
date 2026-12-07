@@ -97,6 +97,8 @@ const userActionLogSchema = new mongoose.Schema({
   targetAuthor: { type: String },
   targetSource: { type: String },
 });
+// 連携API（/api/integration/reactions）が10秒ごとに「ルーム・種類で絞って新しい順」に読むため
+userActionLogSchema.index({ docId: 1, type: 1, timestamp: -1 });
 const UserActionLog = mongoose.model('UserActionLog', userActionLogSchema);
 
 // サマリーのスナップショット：ある瞬間の仕切りの分布（人数だけ。名前は持たない）
