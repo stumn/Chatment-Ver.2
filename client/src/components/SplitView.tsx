@@ -25,8 +25,9 @@ export const SplitView: React.FC<SplitViewProps> = ({
   onSelectRatio,
   isDragging,
 }) => {
-  const docHeight = `calc(max(0px, ${ratio * 100}% - 8px))`;
-  const chatHeight = `calc(max(0px, ${(1 - ratio) * 100}% - 8px))`;
+  // 仕切り（.split-handle）は高さ12px。上下の欄から半分ずつ（6px）引くと、合計がちょうど100%になる
+  const docHeight = `calc(max(0px, ${ratio * 100}% - 6px))`;
+  const chatHeight = `calc(max(0px, ${(1 - ratio) * 100}% - 6px))`;
 
   return (
     <div className="split-view" ref={containerRef as React.RefObject<HTMLDivElement>} id="split-view">
