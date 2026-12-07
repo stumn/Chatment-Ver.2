@@ -8,6 +8,7 @@ const { createApp } = require('./app');
 const { createLoggers } = require('./lib/logs');
 const { registerSocketHandlers } = require('./socket-handlers');
 const { startAutoSnapshot } = require('./summary-snapshots');
+const { describeIntegrationConfig } = require('./integration');
 
 const PORT = process.env.PORT || 3005;
 
@@ -71,6 +72,7 @@ async function start() {
   docs.startIdleUnload(realtime.isDocInUse);
   server.listen(PORT, () => {
     console.log(`[Server] Chatment server running on port ${PORT}`);
+    console.log(describeIntegrationConfig());
   });
 }
 

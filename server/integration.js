@@ -111,7 +111,12 @@ function registerIntegrationRoutes(app, { Room, getOrCreateDoc }) {
     }
 
     const limit = getLimit(req.query.limit);
-    const requestedRoom = req.query.room;
+    // INTEGRATION_ROOM があれば、そのルームしか返さない（?room= で別のルームは読めない）
+    const fixedRoom = (process.env.INTEGRATION_ROOM || '').trim();
+    if (fixedRoom && req.query.room && req.query.room !== fixedRoom) {
+      return res.status(404).json({ error: 'Room not found' });
+    }
+    const requestedRoom = fixedRoom || req.query.room;
     let rooms;
 
     try {
@@ -161,4 +166,13 @@ function registerIntegrationRoutes(app, { Room, getOrCreateDoc }) {
   });
 }
 
-module.exports = { registerIntegrationRoutes };
+// 起動時のログ用。値そのものは出さず、設定の有無だけを返す
+function describeIntegrationConfig(env = process.env) {
+  const state = name => (env[name] ? 'set' : 'missing');
+  const room = (env.INTEGRATION_ROOM || '').trim();
+  return `[Integration] INTEGRATION_TOKEN=${state('INTEGRATION_TOKEN')}, `
+    + `INTEGRATION_USER_SALT=${state('INTEGRATION_USER_SALT')}, `
+    + `INTEGRATION_ROOM=${room || '(all open rooms)'}`;
+}
+
+module.exports = { registerIntegrationRoutes, describeIntegrationConfig };

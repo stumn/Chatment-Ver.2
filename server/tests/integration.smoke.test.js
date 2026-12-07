@@ -2,10 +2,11 @@ const assert = require('node:assert/strict');
 const { afterEach, test } = require('node:test');
 const express = require('express');
 const { LoroDoc, LoroMap, LoroText } = require('loro-crdt');
-const { registerIntegrationRoutes } = require('../integration');
+const { registerIntegrationRoutes, describeIntegrationConfig } = require('../integration');
 
 const originalToken = process.env.INTEGRATION_TOKEN;
 const originalSalt = process.env.INTEGRATION_USER_SALT;
+delete process.env.INTEGRATION_ROOM;
 const servers = [];
 
 afterEach(async () => {
@@ -16,6 +17,7 @@ afterEach(async () => {
   else process.env.INTEGRATION_TOKEN = originalToken;
   if (originalSalt === undefined) delete process.env.INTEGRATION_USER_SALT;
   else process.env.INTEGRATION_USER_SALT = originalSalt;
+  delete process.env.INTEGRATION_ROOM;
 });
 
 function addPost(doc, {
@@ -201,4 +203,34 @@ test('returns 404 for missing or non-open rooms without creating a document', as
   assert.equal((await getAuthorizedPosts(`${url}?room=missing`)).response.status, 404);
   assert.equal((await getAuthorizedPosts(`${url}?room=closed`)).response.status, 404);
   assert.deepEqual(fixture.requestedDocIds, []);
+});
+
+test('INTEGRATION_ROOM limits results to that room and rejects other rooms', async () => {
+  process.env.INTEGRATION_TOKEN = 'test-token';
+  process.env.INTEGRATION_USER_SALT = 'test-salt';
+  process.env.INTEGRATION_ROOM = ' room-1 ';
+  const fixture = createFixture([
+    { docId: 'room-1', posts: [{ blockId: 'kept', content: 'A', realName: 'A', timestamp }] },
+    { docId: 'room-2', posts: [{ blockId: 'hidden', content: 'B', realName: 'B', timestamp: timestamp + 1 }] },
+  ]);
+  const url = await startServer(fixture);
+
+  const all = await getAuthorizedPosts(url);
+  assert.deepEqual(all.body.map(post => post.id), ['kept']);
+  const sameRoom = await getAuthorizedPosts(`${url}?room=room-1`);
+  assert.deepEqual(sameRoom.body.map(post => post.id), ['kept']);
+  const otherRoom = await getAuthorizedPosts(`${url}?room=room-2`);
+  assert.equal(otherRoom.response.status, 404);
+  assert.equal(fixture.requestedDocIds.includes('room-2'), false);
+});
+
+test('describeIntegrationConfig reports presence without revealing secret values', () => {
+  const line = describeIntegrationConfig({
+    INTEGRATION_TOKEN: 'secret-token',
+    INTEGRATION_USER_SALT: '',
+    INTEGRATION_ROOM: 'room-1',
+  });
+  assert.equal(line, '[Integration] INTEGRATION_TOKEN=set, INTEGRATION_USER_SALT=missing, INTEGRATION_ROOM=room-1');
+  assert.equal(line.includes('secret-token'), false);
+  assert.match(describeIntegrationConfig({}), /INTEGRATION_ROOM=\(all open rooms\)/);
 });
