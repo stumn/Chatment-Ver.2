@@ -33,19 +33,40 @@ const config = {
   // 止める操作（drag,chat,reaction,edit をカンマ区切りで）。どの操作が重いかを切り分けるときに使う
   disable: (arg('disable', '') || '').split(',').filter(Boolean),
   out: arg('out', null),
+  // ブラウザの CPU プロファイルの保存先（--browser のときだけ）。どの処理が重いかを調べるとき
+  cpuProfile: arg('cpu-profile', null),
 };
 const BASE = `http://127.0.0.1:${config.port}`;
-const CLIENT_DIST = path.join(__dirname, '..', '..', 'client', 'dist');
+// 画面のビルド。関数名を読める形で調べたいときは、別に作ったビルドを BENCH_CLIENT_DIST で指定する
+const CLIENT_DIST = process.env.BENCH_CLIENT_DIST || path.join(__dirname, '..', '..', 'client', 'dist');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...m) => console.log(`[bench ${new Date().toISOString().slice(11, 19)}]`, ...m);
 
-/** 子プロセスに送って、決まった返事を待つ */
-function request(child, msg, replyType) {
-  return new Promise((resolve) => {
-    const onMessage = (reply) => {
-      if (reply.type === replyType) { child.off('message', onMessage); resolve(reply); }
+/**
+ * 子プロセスに送って、決まった返事を待つ。
+ * 子プロセスが途中で終わったときや、返事が来ないときは、止まったままにせず理由を出して失敗する。
+ */
+function request(child, msg, replyType, timeoutMs = 120000) {
+  const name = path.basename(child.spawnfile === process.execPath ? child.spawnargs[1] || 'child' : child.spawnfile);
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      child.off('message', onMessage);
+      child.off('exit', onExit);
+      clearTimeout(timer);
     };
+    const onMessage = (reply) => {
+      if (reply.type === replyType) { done(); resolve(reply); }
+    };
+    const onExit = (code, signal) => {
+      done();
+      reject(new Error(`${name} が途中で終わりました（終了コード ${code}${signal ? `、${signal}` : ''}）。「${msg.type}」の返事を待っていました。`));
+    };
+    const timer = setTimeout(() => {
+      done();
+      reject(new Error(`${name} から「${msg.type}」の返事が ${timeoutMs / 1000}秒 来ませんでした（処理が詰まっている可能性があります。--bot-procs を増やすか、人数を減らしてください）。`));
+    }, timeoutMs);
     child.on('message', onMessage);
+    child.once('exit', onExit);
     child.send(msg);
   });
 }
@@ -199,7 +220,7 @@ async function main() {
   const perProc = Math.ceil(config.users / botProcs.length);
   const started = await Promise.all(botProcs.map((child, k) => {
     const users = Math.max(0, Math.min(perProc, config.users - k * perProc));
-    return request(child, { type: 'start', config: { url: BASE, docId: room.docId, users, offset: k * perProc, profile: config.profile, rampMs: config.ramp * 1000, disable: config.disable } }, 'started');
+    return request(child, { type: 'start', config: { url: BASE, docId: room.docId, users, offset: k * perProc, profile: config.profile, rampMs: config.ramp * 1000, disable: config.disable } }, 'started', (config.ramp + 120) * 1000);
   }));
   log(`bots connected: ${started.reduce((sum, s) => sum + s.connected, 0)}`);
   await request(probe, { type: 'start', config: { url: BASE, docId: room.docId } }, 'started');
@@ -220,7 +241,7 @@ async function main() {
   let browserRaw = null;
   if (browser) {
     const { typeFor } = require('./browser-probe');
-    browserRaw = await typeFor(browser.page, config.duration * 1000);
+    browserRaw = await typeFor(browser.page, config.duration * 1000, { cpuProfilePath: config.cpuProfile });
   } else {
     await wait(config.duration * 1000);
   }

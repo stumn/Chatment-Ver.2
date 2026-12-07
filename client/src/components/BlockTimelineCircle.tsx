@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { AuthorInfo } from '../types';
+import { formatTime } from '../utils/formatTime';
 
 interface BlockTimelineCircleProps {
   index: number;
@@ -33,11 +34,6 @@ export const BlockTimelineCircle: React.FC<BlockTimelineCircleProps> = ({
   isH1,
 }) => {
   const [showMeta, setShowMeta] = useState(false);
-
-  const formatTime = (ts: number) => {
-    const d = new Date(ts);
-    return d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-  };
 
   return (
     <div
