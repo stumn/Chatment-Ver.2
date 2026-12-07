@@ -26,6 +26,11 @@ export function hintKeyboardReorder() {
   keyboardHintAt = performance.now();
 }
 
+/** キーボード（Ctrl + ↑ / ↓）で自分が行を動かした直後か（その並び替えは自分の操作なので、書いている行を止めない） */
+export function isRecentKeyboardReorder(withinMs = 1000): boolean {
+  return performance.now() - keyboardHintAt < withinMs;
+}
+
 /** 要素にいま掛かっている縦のずらし量（アニメーションの途中なら、その時点の値） */
 export function currentTranslateY(el: HTMLElement): number {
   const t = getComputedStyle(el).transform;
@@ -51,8 +56,13 @@ export function currentTranslateY(el: HTMLElement): number {
  *
  * @param containerRef 行が並んでいる紙（.doc-paper）
  * @param orderedIds   行の ID を並び順どおりに並べたもの
+ * @param skipIdRef    すべらせない行の ID（書いている行をスクロールで画面上の同じ場所に保ったとき、DocPanel が入れる）
  */
-export function useFlipReorder(containerRef: RefObject<HTMLElement | null>, orderedIds: string[]) {
+export function useFlipReorder(
+  containerRef: RefObject<HTMLElement | null>,
+  orderedIds: string[],
+  skipIdRef?: RefObject<string | null>
+) {
   const prevTops = useRef<Map<string, number>>(new Map());
   const prevOrder = useRef<string[]>([]);
   // React が style に入れている transition（背景色などの変化用）を覚えておき、すべり終わったら戻す
@@ -128,6 +138,8 @@ export function useFlipReorder(containerRef: RefObject<HTMLElement | null>, orde
       const duration = quiet ? QUIET_DURATION_MS : DURATION_MS;
       const toPlay: HTMLElement[] = [];
       els.forEach((el, id) => {
+        // 書いている行はスクロールで画面上の同じ場所に保っているので、すべらせると逆に動いて見える
+        if (skipIdRef?.current === id) return;
         const before = prevTops.current.get(id);
         if (before === undefined) return;
         // First：前回の位置に、途中だったアニメーションのずらし量を足す（連打で途中から動いても飛ばない）
