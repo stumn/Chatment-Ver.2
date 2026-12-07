@@ -581,140 +581,22 @@ export function toggleEmojiReaction(
  * 保存するときに「その後ほかの人がこのブロックを変えたか」を判断し、
  * 変えていたら、ほかの人の変更を消さずに自分の変更と合わせるために使う。
  */
-/**
- * 書きかけの空の行を、書き始めたときの位置に保つための記録。
- * 空の行に書いている途中でチャットが来ると、チャットはその行より上に入るため、行が下へずれてしまう。
- * そこで、書いている人の画面ではその行を元の位置に表示したままにし（DocPanel）、
- * 書いた文を初めて保存するときに、実際にその位置へ動かす（updateDocContent）。
- */
-export interface LineHold {
-  /** 書いている行 */
-  id: string;
-  /** 書き始めたとき、その行より上にあった、いちばん近い中身のある行（なければ null＝文書の先頭） */
-  anchorId: string | null;
-  /** 書き始めたとき、anchor とその行の間にあった空の行（一緒に元の位置に保つ） */
-  groupIds: string[];
-}
-
 export interface EditBase {
   containerId: string;
   frontiers: Frontiers;
   text: string;
-  /** 空の行に書き始めたときだけ付く。初めて保存したら消す */
-  hold?: LineHold | null;
-}
-
-/**
- * 書きかけの行を元の位置に保ったときの並びを返す（start 番目から held 番目までを並べ替えた位置の一覧）。
- * あとから anchor と書いている行の間に入った行（チャットと、その前後の空の行）を、書いている行の下へ回す。
- * 並べ替える必要がないとき、または間に動かしてはいけない行があるときは null。
- *
- * 画面の表示（DocPanel）と、保存時に実際に動かす処理（updateDocContent）の両方で、同じ決まりを使う。
- */
-export function computeHeldOrder(
-  count: number,
-  idAt: (i: number) => string,
-  isEmptyDocAt: (i: number) => boolean,
-  isChatAt: (i: number) => boolean,
-  hold: LineHold
-): { start: number; order: number[] } | null {
-  let held = -1;
-  let anchor = -1;
-  for (let i = 0; i < count; i++) {
-    const id = idAt(i);
-    if (id === hold.id) held = i;
-    else if (hold.anchorId !== null && id === hold.anchorId) anchor = i;
-  }
-  if (held < 0) return null;
-  if (hold.anchorId !== null && (anchor < 0 || anchor > held)) return null;
-
-  const group = new Set(hold.groupIds);
-  const keep: number[] = [];
-  const later: number[] = [];
-  for (let i = anchor + 1; i < held; i++) {
-    if (group.has(idAt(i))) keep.push(i);
-    else if (isChatAt(i) || isEmptyDocAt(i)) later.push(i);
-    else return null; // ドキュメントの行など、あとから入ったものではない行がある：元の位置が分からない
-  }
-  if (later.length === 0) return null;
-  return { start: anchor + 1, order: [...keep, held, ...later] };
-}
-
-/** 書き始めたときの行の位置を記録する（空の行のときだけ。中身のある行はずれないので要らない） */
-function captureLineHold(stream: LoroMovableList, nodeIndex: number): LineHold | null {
-  const nodeMap = stream.get(nodeIndex) as LoroMap | undefined;
-  if (!nodeMap || !isEmptyDocBlock(nodeMap)) return null;
-  const groupIds: string[] = [];
-  let anchorId: string | null = null;
-  for (let i = nodeIndex - 1; i >= 0; i--) {
-    const m = stream.get(i) as LoroMap;
-    const id = (m?.get('blockId') as string) || '';
-    if (isEmptyDocBlock(m)) {
-      groupIds.unshift(id);
-    } else {
-      anchorId = id;
-      break;
-    }
-  }
-  return { id: (nodeMap.get('blockId') as string) || '', anchorId, groupIds };
 }
 
 /** ブロックの編集を始めた時点を記録する */
 export function captureEditBase(doc: LoroDoc, nodeIndex: number): EditBase | null {
-  const stream = getStream(doc);
-  const nodeMap = stream.get(nodeIndex) as LoroMap | undefined;
+  const nodeMap = getStream(doc).get(nodeIndex) as LoroMap | undefined;
   const loroText = nodeMap?.get('content');
   if (!loroText || typeof loroText !== 'object' || typeof (loroText as any).toDelta !== 'function') return null;
   return {
     containerId: (loroText as LoroText).id,
     frontiers: doc.frontiers(),
     text: (loroText as LoroText).toString(),
-    hold: captureLineHold(stream, nodeIndex),
   };
-}
-
-/**
- * 書きかけだった行を、書き始めたときの位置へ実際に動かす（画面で見えていた位置と合わせる）。
- * 動かしたら、その行の新しい位置を返す。動かさなかったら nodeIndex をそのまま返す。commit はしない。
- */
-function settleHeldLine(stream: LoroMovableList, nodeIndex: number, hold: LineHold): number {
-  const mapAt = (i: number) => stream.get(i) as LoroMap | null;
-  const plan = computeHeldOrder(
-    stream.length,
-    (i) => (mapAt(i)?.get('blockId') as string) || '',
-    (i) => isEmptyDocBlock(mapAt(i)),
-    (i) => (mapAt(i)?.get('type') as string) === 'chat',
-    hold
-  );
-  if (!plan) return nodeIndex;
-  // 元の位置に保つ行（空の行と書いている行）を、順に start から並べ直す。あとから入った行は自然に下へ回る
-  const heldId = hold.id;
-  const ids = plan.order.map(i => (mapAt(i)?.get('blockId') as string) || '');
-  const keepCount = ids.indexOf(heldId) + 1;
-  let newIndex = nodeIndex;
-  for (let k = 0; k < keepCount; k++) {
-    let from = -1;
-    for (let i = plan.start; i < stream.length; i++) {
-      if ((mapAt(i)?.get('blockId') as string) === ids[k]) { from = i; break; }
-    }
-    const to = plan.start + k;
-    if (from >= 0 && from !== to) stream.move(from, to);
-    if (ids[k] === heldId) newIndex = to;
-  }
-  return newIndex;
-}
-
-/**
- * 書きかけの行を、画面で見えていた位置（書き始めたときの位置）へ動かす。中身が空のままでも動かす。
- * 空の行で Enter を押したときなど、続けてその行の位置を使う操作の前に呼ぶ。動かした先の位置を返す。
- */
-export function placeHeldLine(doc: LoroDoc, nodeIndex: number, base: EditBase | null | undefined): number {
-  if (!base?.hold) return nodeIndex;
-  const stream = getStream(doc);
-  const newIndex = settleHeldLine(stream, nodeIndex, base.hold);
-  base.hold = null;
-  if (newIndex !== nodeIndex) doc.commit({ message: 'system:place-held-line' });
-  return newIndex;
 }
 
 /**
@@ -751,8 +633,6 @@ function mergeWithConcurrentEdits(doc: LoroDoc, loroText: LoroText, base: EditBa
  * base（編集を始めた時点の記録）を渡すと、その後ほかの人が同じブロックを変えていても、
  * ほかの人の変更を消さずに自分の変更と合わせて保存する。保存後、base は今の状態に更新する
  * （同じ編集の途中で何度か保存しても、毎回正しく合わせられるように）。
- *
- * 戻り値は、保存した行の位置。書きかけの空の行を元の位置へ動かしたときは、動かした先の位置になる。
  */
 export function updateDocContent(
   doc: LoroDoc,
@@ -760,18 +640,10 @@ export function updateDocContent(
   newText: string,
   editorInfo: AuthorInfo,
   base?: EditBase | null
-): number {
+): void {
   const stream = getStream(doc);
-  let nodeMap = stream.get(nodeIndex) as LoroMap;
-  if (!nodeMap) return nodeIndex;
-
-  // 空の行に書いた文を初めて保存するとき、書いている途中に上へチャットが入っていたら、
-  // 画面で見えていた位置（書き始めたときの位置）へ行を動かしてから保存する
-  if (base?.hold && isEmptyDocBlock(nodeMap) && newText.length > 0) {
-    nodeIndex = settleHeldLine(stream, nodeIndex, base.hold);
-    nodeMap = stream.get(nodeIndex) as LoroMap;
-    base.hold = null;
-  }
+  const nodeMap = stream.get(nodeIndex) as LoroMap;
+  if (!nodeMap) return;
 
   const currentAuthorUserId = (nodeMap.get('authorUserId') as string) || '';
   const currentSubAuthors = readSubAuthors(nodeMap);
@@ -786,7 +658,7 @@ export function updateDocContent(
   } else if (contentVal && typeof contentVal === 'object' && typeof (contentVal as any).toDelta === 'function') {
     loroText = contentVal as LoroText;
   } else {
-    return nodeIndex;
+    return;
   }
 
   const currentText = loroText.toString();
@@ -823,9 +695,8 @@ export function updateDocContent(
     nodeMap.set('timestamp', Date.now());
   }
   // 末尾の空の行に書き込んだら、下に空の行を補う（いつも MIN_TRAILING_BLANKS 行残す）
-  // （書きかけの行を元の位置へ動かしたときは、その下にチャットなどがあるので、文書の最後の中身のある行から数える）
   if (currentLength === 0 && newText.length > 0) {
-    fillTrailingBlanksBelow(stream, Math.max(nodeIndex, lastContentIndex(stream)));
+    fillTrailingBlanksBelow(stream, nodeIndex);
   }
 
   // 全部消して入れ直すのではなく、変わった部分だけを書き換える。
@@ -843,7 +714,7 @@ export function updateDocContent(
   // 行末で Enter を押したとき（前半＝元の文のまま保存し直す）や、空の行で Enter を押したときに、
   // 「前も後も同じ文」の編集ログが残っていたため。保存の処理（上の commit）は今までどおり行う
   // （呼び出し側が直前に変えた見出しなどの設定を、ここで確定させているため）。
-  if (newText === currentText) return nodeIndex;
+  if (newText === currentText) return;
 
   emitUserAction({
     type: 'doc-edit',
@@ -854,7 +725,6 @@ export function updateDocContent(
     contentPreview: newText.substring(0, 100),
     actionDetails: `ブロックを編集`,
   });
-  return nodeIndex;
 }
 
 /**

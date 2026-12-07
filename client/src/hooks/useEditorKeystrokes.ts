@@ -1,11 +1,10 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, placeHeldLine, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
-import { holdLine, releaseLine } from '../utils/heldLine';
 import type { useEditHold } from './useEditHold';
 import { isSameAuthor } from '../utils/authorMatch';
 import { blockDomId } from '../utils/blockDom';
@@ -154,19 +153,8 @@ export function useEditorKeystrokes({
     }
   }, [contentRef]);
 
-  /**
-   * 画面で offset 行先（上はマイナス）の行へカーソルを移す。
-   * 行の番号ではなく画面の並びで探す。書きかけの行を元の位置に保っている間は、
-   * 表示の並びと行の番号の並びが違うことがあるため（DocPanel の書きかけの行の表示）。
-   */
   const focusNextBlock = useCallback((offset: number) => {
-    let nextBlock: Element | null = contentRef.current?.closest('[data-block-id]') ?? null;
-    for (let step = 0; nextBlock && step < Math.abs(offset); step++) {
-      do {
-        nextBlock = offset < 0 ? nextBlock.previousElementSibling : nextBlock.nextElementSibling;
-      } while (nextBlock && !(nextBlock as HTMLElement).dataset.blockId);
-    }
-    if (!nextBlock) nextBlock = document.getElementById(blockDomId('doc', index + offset));
+    const nextBlock = document.getElementById(blockDomId('doc', index + offset));
     const nextContent = nextBlock?.querySelector('.doc-block__content') as HTMLElement;
     if (nextContent) {
       nextContent.focus();
@@ -181,7 +169,7 @@ export function useEditorKeystrokes({
       sel?.removeAllRanges();
       sel?.addRange(range);
     }
-  }, [index, contentRef]);
+  }, [index]);
 
   /**
    * ケース1：空の行をほかの人が編集中だった。
@@ -236,8 +224,6 @@ export function useEditorKeystrokes({
       // 慎重モードの確認画面から戻ってきただけのときは、編集が続いている扱い（wasFocused が true）
       // なので、ここには来ない。
       editBaseRef.current = captureEditBase(doc, index);
-      // 空の行に書き始めたら、書いている間はこの行を今の位置に保って表示する（上にチャットが来てもずれない）
-      if (editBaseRef.current?.hold) holdLine(editBaseRef.current.hold);
 
       // ほかの人がこの行を編集中か、本人だけがサーバーに問い合わせる（周りには伝わらない）
       if (blockId) {
@@ -285,19 +271,12 @@ export function useEditorKeystrokes({
       releaseEditHold();
     }
     resetPermission();
-    // 元の位置に保って表示していた行は、保存（必要なら行を実際にその位置へ動かす）が終わってから元の表示に戻す。
-    // 先に戻すと、保存までの一瞬、行がずれた位置に表示されてしまう
-    const releaseHeld = () => { if (blockId) releaseLine(blockId); };
     if (isCanceledRef.current) {
       releaseEditHold();
-      releaseHeld();
       return;
     }
-    Promise.resolve(saveContentAndHeadingOnBlur()).finally(() => {
-      releaseEditHold();
-      releaseHeld();
-    });
-  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef, acquireEditHold, releaseEditHold, blockId]);
+    Promise.resolve(saveContentAndHeadingOnBlur()).finally(releaseEditHold);
+  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef, acquireEditHold, releaseEditHold]);
 
   /**
    * 確認画面が閉じたあと、入力欄にカーソルが戻ってきたかを確かめる。
@@ -624,9 +603,7 @@ export function useEditorKeystrokes({
       const textBeforeCursor = newText.substring(0, sCaretPos);
 
       if (doc) {
-        // 書きかけの空の行だったときは、保存の際に元の位置へ動くことがあるので、動いた先の位置を使う
-        const heldIndex = placeHeldLine(doc, index, editBaseRef.current);
-        const savedIndex = updateDocContent(doc, heldIndex, textBeforeCursor, currentAuthorInfo, editBaseRef.current);
+        updateDocContent(doc, index, textBeforeCursor, currentAuthorInfo, editBaseRef.current);
         // 入力中の行は画面を自動で描き直さないので、分割後の文をここで画面に反映する
         // （反映しないと、入力欄から離れたときに分割前の文で保存し直してしまう）
         if (contentRef.current) {
@@ -651,7 +628,7 @@ export function useEditorKeystrokes({
         const nextMainAuthor = isSplitByOwner ? currentAuthorInfo : originalAuthor;
         const nextSubAuthor = hasSubstantialAfter && !isSplitByOwner ? currentAuthorInfo : null;
 
-        insertDocNodeAfter(doc, savedIndex, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor);
+        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor);
         onAfterEdit();
         setTimeout(() => focusNextBlock(1), 50);
       }
