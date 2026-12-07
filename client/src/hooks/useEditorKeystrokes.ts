@@ -1,10 +1,11 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, getStream, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
+import { freezeAbove, unfreeze } from '../utils/editingFreeze';
 import type { useEditHold } from './useEditHold';
 import { isSameAuthor } from '../utils/authorMatch';
 import { blockDomId } from '../utils/blockDom';
@@ -153,8 +154,19 @@ export function useEditorKeystrokes({
     }
   }, [contentRef]);
 
+  /**
+   * 画面で offset 行先（上はマイナス）の行へカーソルを移す。
+   * 行の番号ではなく画面の並びで探す。書いている間は上の並びを止めているので（DocPanel）、
+   * 画面の並びと行の番号の並びが違うことがあるため。
+   */
   const focusNextBlock = useCallback((offset: number) => {
-    const nextBlock = document.getElementById(blockDomId('doc', index + offset));
+    let nextBlock: Element | null = contentRef.current?.closest('[data-block-id]') ?? null;
+    for (let step = 0; nextBlock && step < Math.abs(offset); step++) {
+      do {
+        nextBlock = offset < 0 ? nextBlock.previousElementSibling : nextBlock.nextElementSibling;
+      } while (nextBlock && !(nextBlock as HTMLElement).dataset.blockId);
+    }
+    if (!nextBlock) nextBlock = document.getElementById(blockDomId('doc', index + offset));
     const nextContent = nextBlock?.querySelector('.doc-block__content') as HTMLElement;
     if (nextContent) {
       nextContent.focus();
@@ -169,7 +181,7 @@ export function useEditorKeystrokes({
       sel?.removeAllRanges();
       sel?.addRange(range);
     }
-  }, [index]);
+  }, [index, contentRef]);
 
   /**
    * ケース1：空の行をほかの人が編集中だった。
@@ -225,6 +237,18 @@ export function useEditorKeystrokes({
       // なので、ここには来ない。
       editBaseRef.current = captureEditBase(doc, index);
 
+      // 書いている間は、この行より上の並びを画面上で止める（上に行が入っても消えても、この行が動かないように）。
+      // 確定（入力欄から離れる・Enter で次の行へ移る）したら、本当の並びに戻る
+      if (blockId) {
+        const stream = getStream(doc);
+        const aboveIds: string[] = [];
+        for (let i = 0; i < index && i < stream.length; i++) {
+          const m = stream.get(i) as LoroMap | undefined;
+          aboveIds.push((m?.get('blockId') as string) || '');
+        }
+        freezeAbove({ id: blockId, aboveIds });
+      }
+
       // ほかの人がこの行を編集中か、本人だけがサーバーに問い合わせる（周りには伝わらない）
       if (blockId) {
         const session = ++focusSessionRef.current;
@@ -271,12 +295,18 @@ export function useEditorKeystrokes({
       releaseEditHold();
     }
     resetPermission();
+    // 止めていた上の並びは、保存が終わってから本当の並びに戻す
+    const releaseFreeze = () => { if (blockId) unfreeze(blockId); };
     if (isCanceledRef.current) {
       releaseEditHold();
+      releaseFreeze();
       return;
     }
-    Promise.resolve(saveContentAndHeadingOnBlur()).finally(releaseEditHold);
-  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef, acquireEditHold, releaseEditHold]);
+    Promise.resolve(saveContentAndHeadingOnBlur()).finally(() => {
+      releaseEditHold();
+      releaseFreeze();
+    });
+  }, [resetPermission, saveContentAndHeadingOnBlur, isCanceledRef, acquireEditHold, releaseEditHold, blockId]);
 
   /**
    * 確認画面が閉じたあと、入力欄にカーソルが戻ってきたかを確かめる。

@@ -6,6 +6,7 @@ import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
 import { computeMovePlan } from '../loro/schema';
 import { blockDomId } from '../utils/blockDom';
+import { useEditingFreeze, buildFrozenView } from '../utils/editingFreeze';
 
 interface DocPanelProps {
   nodes: StreamNodeWithIndex[];
@@ -100,8 +101,42 @@ export const DocPanel: React.FC<DocPanelProps> = ({
     });
   }, [groupStart, groupEnd, nodes, getBlockEl]);
 
+  // 自分が行を書いている間は、その行より上の並びを画面上で止めておく（書いている行がガクッと動かないように）。
+  // あとから上に入った行はまだ出さず、上から消えた行は同じ高さの空きとして残す。行を確定したら本当の並びに戻る。
+  // 変えるのは表示だけで、行の番号（index）は文書の並びのままなので、保存や並び替えはそのまま動く。
+  const freeze = useEditingFreeze();
+  // 消えた行の高さ（空きの高さ）。消えたことに気づいた描画のとき、まだ画面に残っている要素から測る
+  const gapHeightsRef = useRef<Map<string, number>>(new Map());
+  const gapHeightsFor = useRef<typeof freeze>(null);
+  const viewItems = useMemo(() => {
+    const view = buildFrozenView(nodes, n => n.id, readOnly ? null : freeze);
+    if (gapHeightsFor.current !== freeze) {
+      gapHeightsFor.current = freeze;
+      gapHeightsRef.current = new Map();
+    }
+    const heights = gapHeightsRef.current;
+    for (const item of view) {
+      if (item.kind !== 'gap' || heights.has(item.id)) continue;
+      // 描画の途中なので、画面にはまだ消える前の行が残っている。次の行までの距離を高さにする（行間も含む）
+      const el = paperRef.current?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(item.id)}"]`);
+      let h = 0;
+      if (el) {
+        let next = el.nextElementSibling as HTMLElement | null;
+        while (next && !next.dataset.blockId && !next.dataset.gapId) next = next.nextElementSibling as HTMLElement | null;
+        h = next ? next.offsetTop - el.offsetTop : el.offsetHeight;
+      }
+      heights.set(item.id, Math.max(0, h));
+    }
+    return view;
+  }, [nodes, freeze, readOnly]);
+  // 画面に出す行（上から順）
+  const renderNodes = useMemo(
+    () => viewItems.flatMap(item => (item.kind === 'node' ? [item.node] : [])),
+    [viewItems]
+  );
+
   // 並び替えで順番が変わったら、各行を元の位置から新しい位置へすべらせる（ちらつき防止＋動きを目で追える）
-  const orderedIds = useMemo(() => nodes.map(n => n.id), [nodes]);
+  const orderedIds = useMemo(() => renderNodes.map(n => n.id), [renderNodes]);
   useFlipReorder(paperRef, orderedIds);
 
   // ドラッグ中だけ、画面の上下の端に近いほど速く自動スクロールする
@@ -123,14 +158,14 @@ export const DocPanel: React.FC<DocPanelProps> = ({
   // （字下げで空いている左側や、行と行のすき間に落としても、その高さの行に入る）
   const findIndexAtY = useCallback((y: number): number | null => {
     let lastIndex: number | null = null;
-    for (const n of nodes) {
+    for (const n of renderNodes) { // 画面の上から順に調べる
       const el = getBlockEl(n.index);
       if (!el) continue;
       lastIndex = n.index;
       if (y < el.getBoundingClientRect().bottom) return n.index;
     }
     return lastIndex; // いちばん下より下なら最後の行
-  }, [nodes, getBlockEl]);
+  }, [renderNodes, getBlockEl]);
 
   const handleAreaDragOver = useCallback((e: React.DragEvent) => {
     if (dragIndex === null) return; // 行の並び替え以外のドラッグは扱わない
@@ -201,15 +236,28 @@ export const DocPanel: React.FC<DocPanelProps> = ({
                   ドキュメントから書き込む場合は、前の行の最後でEnter（改行）すると、次の行が作れます。</>}
             </p>
           )}
-          {nodes.map((nodeWithIndex, arrayIndex) => (
+          {viewItems.map((item) => {
+            if (item.kind === 'gap') {
+              // 上から消えた行の跡。行を確定するまで同じ高さの空きを残し、書いている行が上がらないようにする
+              return (
+                <div
+                  key={`gap-${item.id}`}
+                  data-gap-id={item.id}
+                  aria-hidden="true"
+                  style={{ height: gapHeightsRef.current.get(item.id) ?? 0 }}
+                />
+              );
+            }
+            const nodeWithIndex = item.node;
+            return (
             <React.Fragment key={nodeWithIndex.id}>
               <DocBlock
                 nodeWithIndex={nodeWithIndex}
                 doc={doc}
                 currentAuthorInfo={currentAuthorInfo}
                 defaultEmphasis={defaultEmphasis}
-                isFirstInDoc={arrayIndex === 0}
-                isLastInDoc={arrayIndex === nodes.length - 1}
+                isFirstInDoc={nodeWithIndex === renderNodes[0]}
+                isLastInDoc={nodeWithIndex === renderNodes[renderNodes.length - 1]}
                 dropIndicator={movePlan && movePlan.indicatorIndex === nodeWithIndex.index ? movePlan.indicatorSide : null}
                 isDragging={dragIndex !== null && nodeWithIndex.index >= dragIndex && nodeWithIndex.index <= dragGroupEnd}
                 onDragStart={onDragStart(nodeWithIndex.index)}
@@ -221,7 +269,8 @@ export const DocPanel: React.FC<DocPanelProps> = ({
                 readOnly={readOnly}
               />
             </React.Fragment>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
