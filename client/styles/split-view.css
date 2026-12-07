@@ -112,8 +112,7 @@
 }
 
 /* 他者の丸 (帯ごと) */
-.telomere-band-cluster,
-.telomere-band-individual {
+.telomere-band-cluster {
   position: absolute;
   right: 0;
   transform: translateY(-50%);
@@ -125,16 +124,8 @@
   transition: transform 200ms ease;
 }
 
-.telomere-band-cluster:hover,
-.telomere-band-individual:hover {
+.telomere-band-cluster:hover {
   transform: translateY(-50%) scale(1.1);
-}
-
-/* 1〜3人の横並び丸 (元の12pxサイズに復元) */
-.telomere-dots-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .telomere-other-dot {
@@ -230,7 +221,6 @@
 /* prefers-reduced-motion アクセシビリティ対応 */
 @media (prefers-reduced-motion: reduce) {
   .telomere-band-cluster,
-  .telomere-band-individual,
   .telomere-other-dot,
   .telomere-cluster-dot,
   .telomere-my-pin,

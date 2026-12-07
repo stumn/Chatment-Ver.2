@@ -216,7 +216,6 @@
 .gd-row--wrap { flex-wrap: wrap; }
 
 .gd-w-220 { width: 220px; }
-.gd-w-240 { width: 240px; }
 .gd-w-320 { width: 320px; }
 .gd-w-420 { width: 420px; }
 .gd-h-70 { height: 70px; }
@@ -924,8 +923,7 @@
   line-height: 1;
 }
 
-.guide-modal--mobile .gd-w-220,
-.guide-modal--mobile .gd-w-240 {
+.guide-modal--mobile .gd-w-220 {
   width: 240px;
 }
 
@@ -961,13 +959,6 @@
   color: var(--text-primary);
   border-color: var(--border-medium);
   transform: translateY(-0.5px);
-}
-
-.guide-toggle-btn--active {
-  background: var(--accent-primary) !important;
-  border-color: var(--accent-primary) !important;
-  color: white !important;
-  box-shadow: var(--shadow-glow);
 }
 
 /* Animations */

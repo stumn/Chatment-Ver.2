@@ -103,7 +103,6 @@
   font-weight: 600;
   box-shadow: var(--shadow-sm);
 }
-.summary-filter__date { color: var(--text-secondary); font-weight: 400; }
 
 .summary-sections {
   display: flex;

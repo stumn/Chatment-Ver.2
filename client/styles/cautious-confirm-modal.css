@@ -112,12 +112,6 @@
   gap: 8px;
 }
 
-.cautious-confirm-diff-title {
-  font-weight: 400;
-  font-size: 0.9rem;
-  color: #64748b;
-}
-
 /* 差分プレビューコンテナ */
 .cautious-confirm-diff-container {
   display: flex;
@@ -199,11 +193,6 @@
 }
 
 .cautious-block-preview-row--deleted .cautious-block-preview-text {
-  text-decoration: line-through;
-  color: #991b1b;
-}
-
-.cautious-block-card--deleted .cautious-block-card__content {
   text-decoration: line-through;
   color: #991b1b;
 }
