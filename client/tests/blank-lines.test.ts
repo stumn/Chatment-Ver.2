@@ -8,6 +8,7 @@ import {
   insertDocNodeAfter,
   updateDocContent,
   reuseNextEmptyDocLine,
+  ensureTrailingBlanksBelow,
 } from '../src/loro/schema';
 import type { AuthorInfo } from '../src/types';
 
@@ -40,20 +41,18 @@ describe('最初の空の行は上から埋まる', () => {
     expect(shape(doc)).toEqual(['c1', '_', '_', '_', '_']);
     addChatNode(doc, 'c2', A);
     expect(shape(doc)).toEqual(['c1', 'c2', '_', '_', '_']);
+    // そこからは空の行を3行残したまま増えていく
     addChatNode(doc, 'c3', B);
+    expect(shape(doc)).toEqual(['c1', 'c2', 'c3', '_', '_', '_']);
     addChatNode(doc, 'c4', B);
-    addChatNode(doc, 'c5', A);
-    // 入力用の空の行は必ず1つ残る
-    expect(shape(doc)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', '_']);
-    addChatNode(doc, 'c6', A);
-    expect(shape(doc)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6', '_']);
+    expect(shape(doc)).toEqual(['c1', 'c2', 'c3', 'c4', '_', '_', '_']);
   });
 
   test('ドキュメントの行のあとのチャットは、空の行を1行だけはさんで詰める', () => {
     const doc = seededDoc();
     updateDocContent(doc, 0, 'd1', A);
     addChatNode(doc, 'c1', B);
-    expect(shape(doc)).toEqual(['d1', '_', 'c1', '_', '_']);
+    expect(shape(doc)).toEqual(['d1', '_', 'c1', '_', '_', '_']);
   });
 
   test('流れが切れたチャット（もっと新しいチャットがほかにある）も1行だけ空ける', () => {
@@ -69,17 +68,29 @@ describe('最初の空の行は上から埋まる', () => {
       doc.commit();
       vi.setSystemTime(3000);
       addChatNode(doc, 'c3', B);
-      expect(shape(doc)).toEqual(['c2', 'c1', '_', 'c3', '_']);
+      expect(shape(doc)).toEqual(['c2', 'c1', '_', 'c3', '_', '_', '_']);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  test('空の行が足りなくても、間の1行と入力用の1行は作る', () => {
+  test('ドキュメントで書き進めても、下に空の行が3行残る', () => {
     const doc = seededDoc();
     for (let i = 0; i < 5; i++) updateDocContent(doc, i, `d${i}`, A);
+    expect(shape(doc)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4', '_', '_', '_']);
     addChatNode(doc, 'c1', B);
-    expect(shape(doc)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4', '_', 'c1', '_']);
+    expect(shape(doc)).toEqual(['d0', 'd1', 'd2', 'd3', 'd4', '_', 'c1', '_', '_', '_']);
+  });
+
+  test('書き始めた時点で（保存前でも）下に空の行を補う', () => {
+    const doc = seededDoc();
+    addChatNode(doc, 'c1', A);
+    addChatNode(doc, 'c2', A);
+    // [c1, c2, _, _, _] の3つ目の空の行（index 2）に書き始めた
+    expect(ensureTrailingBlanksBelow(doc, 2)).toBe(true);
+    expect(shape(doc)).toEqual(['c1', 'c2', '_', '_', '_', '_']);
+    // もう足りているときは何もしない
+    expect(ensureTrailingBlanksBelow(doc, 2)).toBe(false);
   });
 
   test('ほかの人が書きかけの空の行は書き換えず、下にずらすだけ', () => {
@@ -111,8 +122,12 @@ describe('ドキュメントの Enter', () => {
   test('行の途中で分けると、下の空の行を1つ使う', () => {
     const doc = seededDoc();
     updateDocContent(doc, 0, 'ab', A);
+    // ['ab', _, _, _, _] → 分けると空の行を1つ使う
     insertDocNodeAfter(doc, 0, 'cd', A, 0, 0, null, null, { consumeTrailingBlank: true });
     expect(shape(doc)).toEqual(['ab', 'cd', '_', '_', '_']);
+    // 空の行が3行しかないときは減らさない
+    insertDocNodeAfter(doc, 1, 'ef', A, 0, 0, null, null, { consumeTrailingBlank: true });
+    expect(shape(doc)).toEqual(['ab', 'cd', 'ef', '_', '_', '_']);
   });
 
   test('分けた行の下に中身のある行があるときは、空の行を減らさない', () => {

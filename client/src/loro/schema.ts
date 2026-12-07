@@ -112,17 +112,43 @@ function countTrailingEmptyDocs(stream: LoroMovableList): number {
   return count;
 }
 
+/** 文書の末尾にいつも残しておく空の行の数（書きやすいように、下に余白を残す） */
+export const MIN_TRAILING_BLANKS = 3;
+
 /**
  * 末尾の空の行を1つ使ったことにする（いちばん最後の空の行を消す）。
- * 末尾の空の行が2つ以上あるときだけ消し、入力用の空の行は必ず1つ残す。
+ * 消したあとも MIN_TRAILING_BLANKS 行は残るときだけ消す。
  *
- * 消すのは「いちばん最後」の行にしている。最後の行に書き始めると、その下に新しい空の行が
- * すぐ作られる（useEditorKeystrokes の handleInput）ので、最後の行はほかの人が書きかけで
- * ある見込みがいちばん低いため。
+ * 消すのは「いちばん最後」の行にしている。最後の行は、ほかの人が書きかけである見込みが
+ * いちばん低いため（書き始めると、その下に空の行が補われる）。
  */
 export function consumeTrailingEmptyDoc(stream: LoroMovableList): boolean {
-  if (countTrailingEmptyDocs(stream) < 2) return false;
+  if (countTrailingEmptyDocs(stream) <= MIN_TRAILING_BLANKS) return false;
   stream.delete(stream.length - 1, 1);
+  return true;
+}
+
+/**
+ * index の行より下が、文書の最後まで空の行なら、その空の行が MIN_TRAILING_BLANKS 行になるまで足す。
+ * index の行に書き込んだ（書き始めた）ときに呼ぶ。足したら true。commit はしない。
+ */
+function fillTrailingBlanksBelow(stream: LoroMovableList, index: number): boolean {
+  const below = stream.length - 1 - index;
+  if (below >= MIN_TRAILING_BLANKS) return false;
+  if (countTrailingEmptyDocs(stream) < below) return false; // 下に中身のある行がある
+  for (let i = below; i < MIN_TRAILING_BLANKS; i++) {
+    insertEmptyDocAt(stream, stream.length);
+  }
+  return true;
+}
+
+/**
+ * ドキュメントの行に書き始めたときに呼ぶ。その行より下の空の行が MIN_TRAILING_BLANKS 行に
+ * 満たなければ補う（まだ保存していない書きかけの行でも、下に余白が見えるように）。足したら true。
+ */
+export function ensureTrailingBlanksBelow(doc: LoroDoc, index: number): boolean {
+  if (!fillTrailingBlanksBelow(getStream(doc), index)) return false;
+  doc.commit({ message: 'system:fill-trailing-blanks' });
   return true;
 }
 
@@ -163,7 +189,7 @@ function isContinuousChat(stream: LoroMovableList, prevIdx: number): boolean {
  *
  * 空の行は上から順に使う。
  * - 中身のある最後の行のすぐ下に入れる（続けての投稿なら間を空けず、流れが切れていれば空の行を1行だけはさむ）。
- * - 入れた分だけ末尾の空の行を1つ減らす（入力用の空の行は必ず1つ残す）。
+ * - 入れた分だけ末尾の空の行を1つ減らす（空の行は MIN_TRAILING_BLANKS 行残し、足りなければ補う）。
  *
  * 空の行をチャットに書き換えるのではなく、新しい行を差し込んで末尾の空の行を消している。
  * 空の行はほかの人が書きかけのことがあり、書き換えるとその人の入力が消えてしまうため。
@@ -203,10 +229,8 @@ export function addChatNode(
     nodeMap.set('heading', 'h1');
   }
 
-  // チャットの下には入力用の空の行を必ず1つ残す。多すぎる分は1つ使ったことにする
-  if (countTrailingEmptyDocs(stream) === 0) {
-    insertEmptyDocAt(stream, stream.length);
-  } else {
+  // チャットの下には空の行を MIN_TRAILING_BLANKS 行残す。足りなければ補い、多ければ1つ使ったことにする
+  if (!fillTrailingBlanksBelow(stream, insertChatPos)) {
     consumeTrailingEmptyDoc(stream);
   }
 
@@ -701,6 +725,10 @@ export function updateDocContent(
   // If the block is transitioning from empty to non-empty, update timestamp
   if (currentLength === 0 && newText.trim().length > 0) {
     nodeMap.set('timestamp', Date.now());
+  }
+  // 末尾の空の行に書き込んだら、下に空の行を補う（いつも MIN_TRAILING_BLANKS 行残す）
+  if (currentLength === 0 && newText.length > 0) {
+    fillTrailingBlanksBelow(stream, nodeIndex);
   }
 
   // 全部消して入れ直すのではなく、変わった部分だけを書き換える。
