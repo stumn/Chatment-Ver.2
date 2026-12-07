@@ -4,7 +4,8 @@ import { useFlipReorder } from '../hooks/useFlipReorder';
 import type { StreamNodeWithIndex, AuthorInfo } from '../types';
 import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
-import { computeMovePlan } from '../loro/schema';
+import { computeMovePlan, computeHeldOrder } from '../loro/schema';
+import { useHeldLine } from '../utils/heldLine';
 import { blockDomId } from '../utils/blockDom';
 
 interface DocPanelProps {
@@ -100,8 +101,29 @@ export const DocPanel: React.FC<DocPanelProps> = ({
     });
   }, [groupStart, groupEnd, nodes, getBlockEl]);
 
+  // 自分が空の行に書いている途中で上にチャットが入ったら、書いている行は元の位置に表示したままにし、
+  // あとから入った行はその下に表示する（書いている行がずれないように）。
+  // 並びが変わるのは表示だけ。行の番号（index）は文書の並びのままなので、保存や並び替えはそのまま動く。
+  // 文を保存するときに、行を実際にこの位置へ動かす（updateDocContent）ので、保存のあとも見た目は変わらない。
+  const heldLine = useHeldLine();
+  const renderNodes = useMemo(() => {
+    if (!heldLine || readOnly) return nodes;
+    const plan = computeHeldOrder(
+      nodes.length,
+      (i) => nodes[i].id,
+      (i) => nodes[i].node.type === 'doc' && nodes[i].node.content.length === 0,
+      (i) => nodes[i].node.type === 'chat',
+      heldLine
+    );
+    if (!plan) return nodes;
+    const out = nodes.slice(0, plan.start);
+    for (const i of plan.order) out.push(nodes[i]);
+    for (let i = plan.start + plan.order.length; i < nodes.length; i++) out.push(nodes[i]);
+    return out;
+  }, [nodes, heldLine, readOnly]);
+
   // 並び替えで順番が変わったら、各行を元の位置から新しい位置へすべらせる（ちらつき防止＋動きを目で追える）
-  const orderedIds = useMemo(() => nodes.map(n => n.id), [nodes]);
+  const orderedIds = useMemo(() => renderNodes.map(n => n.id), [renderNodes]);
   useFlipReorder(paperRef, orderedIds);
 
   // ドラッグ中だけ、画面の上下の端に近いほど速く自動スクロールする
@@ -123,14 +145,14 @@ export const DocPanel: React.FC<DocPanelProps> = ({
   // （字下げで空いている左側や、行と行のすき間に落としても、その高さの行に入る）
   const findIndexAtY = useCallback((y: number): number | null => {
     let lastIndex: number | null = null;
-    for (const n of nodes) {
+    for (const n of renderNodes) { // 画面の上から順に調べる
       const el = getBlockEl(n.index);
       if (!el) continue;
       lastIndex = n.index;
       if (y < el.getBoundingClientRect().bottom) return n.index;
     }
     return lastIndex; // いちばん下より下なら最後の行
-  }, [nodes, getBlockEl]);
+  }, [renderNodes, getBlockEl]);
 
   const handleAreaDragOver = useCallback((e: React.DragEvent) => {
     if (dragIndex === null) return; // 行の並び替え以外のドラッグは扱わない
@@ -201,7 +223,7 @@ export const DocPanel: React.FC<DocPanelProps> = ({
                   ドキュメントから書き込む場合は、前の行の最後でEnter（改行）すると、次の行が作れます。</>}
             </p>
           )}
-          {nodes.map((nodeWithIndex, arrayIndex) => (
+          {renderNodes.map((nodeWithIndex, arrayIndex) => (
             <React.Fragment key={nodeWithIndex.id}>
               <DocBlock
                 nodeWithIndex={nodeWithIndex}
@@ -209,7 +231,7 @@ export const DocPanel: React.FC<DocPanelProps> = ({
                 currentAuthorInfo={currentAuthorInfo}
                 defaultEmphasis={defaultEmphasis}
                 isFirstInDoc={arrayIndex === 0}
-                isLastInDoc={arrayIndex === nodes.length - 1}
+                isLastInDoc={arrayIndex === renderNodes.length - 1}
                 dropIndicator={movePlan && movePlan.indicatorIndex === nodeWithIndex.index ? movePlan.indicatorSide : null}
                 isDragging={dragIndex !== null && nodeWithIndex.index >= dragIndex && nodeWithIndex.index <= dragGroupEnd}
                 onDragStart={onDragStart(nodeWithIndex.index)}
