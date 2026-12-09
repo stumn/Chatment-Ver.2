@@ -25,7 +25,7 @@ const PROFILES = {
   normal: { dragEvery: 30, chatEvery: 120, reactionEvery: 30, editEvery: 180 },
   heavy: { dragEvery: 10, chatEvery: 40, reactionEvery: 10, editEvery: 60 },
 };
-const DRAG_SEND_INTERVAL_MS = 300; // 画面と同じ（useSyncedSplitView）
+const DRAG_SEND_INTERVAL_MS = 50; // 画面と同じ（useSyncedSplitView）
 const EMOJIS = ['👍', '❤️', '😂', '🎉', '👀', '✨'];
 const PHRASES = [
   'なるほど', 'それは面白い視点ですね', '質問です。いまの例はどういう場面を想定していますか？',
@@ -148,11 +148,14 @@ class Bot {
     if (!this.disable.has('edit')) later(() => this.edit(), nextDelay(p.editEvery));
   }
 
-  /** 仕切りを1〜3秒ドラッグする（画面と同じく 300ms ごとに送り、最後に操作ログ） */
+  /** 仕切りを1〜3秒ドラッグする（画面と同じく 50ms ごとに送り、最後に操作ログ） */
   drag() {
     const start = this.ratio;
     const target = Math.random();
-    const steps = 3 + Math.floor(Math.random() * 7);
+    // ドラッグの長さ（1〜3秒）を先に決め、送る間隔で割って送る回数にする
+    // （以前は回数を固定していたため、送る間隔を短くするとドラッグも短くなっていた）
+    const durationMs = 1000 + Math.random() * 2000;
+    const steps = Math.max(1, Math.round(durationMs / DRAG_SEND_INTERVAL_MS));
     this.emit('user-action', { type: 'split-drag-start', actionDetails: '仕切り位置ドラッグ開始', before: Number(start.toFixed(3)) });
     for (let s = 1; s <= steps; s++) {
       later(() => {

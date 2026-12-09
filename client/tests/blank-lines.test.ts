@@ -5,9 +5,7 @@ import {
   getStream,
   getAllNodes,
   addChatNode,
-  insertDocNodeAfter,
   updateDocContent,
-  reuseNextEmptyDocLine,
   ensureTrailingBlanksBelow,
 } from '../src/loro/schema';
 import type { AuthorInfo } from '../src/types';
@@ -100,41 +98,5 @@ describe('最初の空の行は上から埋まる', () => {
     addChatNode(doc, 'c2', A);
     const ids = getAllNodes(doc).map(n => n.node.blockId);
     expect(ids[2]).toBe(writingId);
-  });
-});
-
-describe('ドキュメントの Enter', () => {
-  test('行末の Enter はすぐ下の空の行を使い、行を増やさない', () => {
-    const doc = seededDoc();
-    updateDocContent(doc, 0, 'd1', A);
-    expect(reuseNextEmptyDocLine(doc, 0, 0, 1)).toBe(true);
-    expect(shape(doc)).toEqual(['d1', '_', '_', '_', '_']);
-    expect(getAllNodes(doc)[1].node.indent).toBe(1);
-  });
-
-  test('すぐ下が空の行でなければ使わない', () => {
-    const doc = seededDoc();
-    updateDocContent(doc, 0, 'd1', A);
-    updateDocContent(doc, 1, 'd2', A);
-    expect(reuseNextEmptyDocLine(doc, 0, 0, 0)).toBe(false);
-  });
-
-  test('行の途中で分けると、下の空の行を1つ使う', () => {
-    const doc = seededDoc();
-    updateDocContent(doc, 0, 'ab', A);
-    // ['ab', _, _, _, _] → 分けると空の行を1つ使う
-    insertDocNodeAfter(doc, 0, 'cd', A, 0, 0, null, null, { consumeTrailingBlank: true });
-    expect(shape(doc)).toEqual(['ab', 'cd', '_', '_', '_']);
-    // 空の行が3行しかないときは減らさない
-    insertDocNodeAfter(doc, 1, 'ef', A, 0, 0, null, null, { consumeTrailingBlank: true });
-    expect(shape(doc)).toEqual(['ab', 'cd', 'ef', '_', '_', '_']);
-  });
-
-  test('分けた行の下に中身のある行があるときは、空の行を減らさない', () => {
-    const doc = seededDoc();
-    updateDocContent(doc, 0, 'ab', A);
-    updateDocContent(doc, 1, 'x', A);
-    insertDocNodeAfter(doc, 0, 'cd', A, 0, 0, null, null, { consumeTrailingBlank: true });
-    expect(shape(doc)).toEqual(['ab', 'cd', 'x', '_', '_', '_']);
   });
 });

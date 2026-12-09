@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useRef, useCallback } from 'react';
+import { emitUserAction } from '../loro/user-action';
 
 export interface BlockStatePreview {
   content: string;
@@ -15,7 +16,16 @@ export interface CautiousConfirmOptions {
   beforeBlock?: BlockStatePreview;
   afterBlock?: BlockStatePreview;
   contentPreview?: string;
+  /** 操作ログ（cautious-confirm）に付ける、対象の行の情報 */
+  logTarget?: {
+    targetId: string;
+    targetAuthor: string | null;
+    targetSource: 'chat' | 'doc' | null;
+  };
 }
+
+/** 確認ダイアログをどう閉じたか */
+type ResponseVia = 'confirm-button' | 'cancel-button' | 'overlay';
 
 type ConfirmResolver = (value: boolean) => void;
 
@@ -79,6 +89,8 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
 
   const resolverRef = useRef<ConfirmResolver | null>(null);
   const isPendingRef = useRef<boolean>(false);
+  /** ダイアログを開いた時刻（答えるまでの時間をログに残すため） */
+  const openedAtRef = useRef<number>(0);
 
   const confirmCautiousEdit = useCallback((options: CautiousConfirmOptions): Promise<boolean> => {
     // 多重呼び出し防止: 既にモーダルが開いている場合は、新しいリクエストを即座にキャンセル(false)とする
@@ -87,6 +99,7 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
     }
 
     isPendingRef.current = true;
+    openedAtRef.current = Date.now();
     setModalState({ isOpen: true, options });
 
     return new Promise<boolean>((resolve) => {
@@ -94,7 +107,26 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
     });
   }, []);
 
-  const handleResponse = (value: boolean) => {
+  const handleResponse = (value: boolean, via: ResponseVia) => {
+    // 参加者が答えた結果を記録する（続行＝変更を反映する／やめる＝キャンセル・外側のクリック）
+    const options = modalState.options;
+    if (options) {
+      emitUserAction({
+        type: 'cautious-confirm',
+        ...(options.logTarget ?? {}),
+        before: {
+          actionLabel: options.actionLabel,
+          content: options.beforeBlock?.content ?? null,
+        },
+        after: {
+          result: value ? 'continue' : 'cancel',
+          via,
+          durationMs: Math.max(0, Date.now() - openedAtRef.current),
+        },
+        contentPreview: (options.beforeBlock?.content ?? options.contentPreview ?? '').substring(0, 100),
+        actionDetails: `慎重モードの確認：${value ? '変更を反映する' : 'キャンセル'}（${options.actionLabel}）`,
+      });
+    }
     setModalState({ isOpen: false, options: null });
     isPendingRef.current = false;
 
@@ -181,7 +213,7 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
     >
       {children}
       {modalState.isOpen && modalState.options && (
-        <div className="cautious-confirm-overlay" onClick={() => handleResponse(false)}>
+        <div className="cautious-confirm-overlay" onClick={() => handleResponse(false, 'overlay')}>
           <div
             className="cautious-confirm-modal"
             onClick={(e) => e.stopPropagation()}
@@ -244,14 +276,14 @@ export const CautiousConfirmProvider: React.FC<CautiousConfirmProviderProps> = (
               <button
                 type="button"
                 className="cautious-confirm-btn cautious-confirm-btn--cancel"
-                onClick={() => handleResponse(false)}
+                onClick={() => handleResponse(false, 'cancel-button')}
               >
                 キャンセル
               </button>
               <button
                 type="button"
                 className="cautious-confirm-btn cautious-confirm-btn--confirm"
-                onClick={() => handleResponse(true)}
+                onClick={() => handleResponse(true, 'confirm-button')}
                 autoFocus
               >
                 変更を反映する

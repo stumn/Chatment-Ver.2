@@ -128,6 +128,11 @@
   transform: translateY(-50%) scale(1.1);
 }
 
+/* 今動かしている人の丸：位置は毎コマ書き換えるので、帯の丸より手前に出す */
+.telomere-live {
+  z-index: 110;
+}
+
 .telomere-other-dot {
   width: 12px;
   height: 12px;

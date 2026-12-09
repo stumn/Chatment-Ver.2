@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import type { StreamNodeWithIndex, AuthorInfo, StreamNode } from '../types';
 import type { LoroDoc, LoroMap } from 'loro-crdt';
 import { getStream, deleteDocNode } from '../loro/schema';
@@ -190,7 +191,8 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
     onClose();
   };
 
-  return (
+  // チャット欄の中に描くと、仕切りやサイドバーより奥になってしまうので、画面の一番外側（body）に描く
+  return createPortal(
     <div
       className="delete-confirm-overlay"
       onClick={handleCancel}
@@ -243,7 +245,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
-

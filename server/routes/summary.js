@@ -1,7 +1,7 @@
 const express = require('express');
 const { asyncHandler, isAdminRequest, readDayParam, DAY_PATTERN } = require('../lib/http');
 const { getRoomSummary, getRoomTimeline, jstDayRange } = require('../summary');
-const { saveSnapshot } = require('../summary-snapshots');
+const { saveSnapshot, INTERVAL_SNAPSHOT_MS } = require('../summary-snapshots');
 
 const NOT_PUBLIC_MESSAGE = 'このルームのサマリーは公開されていません。';
 const INVALID_DAY_MESSAGE = 'day は all または YYYY-MM-DD で指定してください。';
@@ -13,8 +13,9 @@ const INVALID_DAY_MESSAGE = 'day は all または YYYY-MM-DD で指定してく
  *   models: { Room, UserActionLog, SystemLog, SummarySnapshot }
  *   getLiveDistribution(docId) — 今の仕切りの分布
  *   onManualSnapshot(docId, live) — 手動保存のあと（自動検知の基準を合わせる）
+ *   intervalSnapshotMs — 一定間隔のスナップショットの間隔（画面で時間軸を作るのに使う）
  */
-function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = () => {} }) {
+function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = () => {}, intervalSnapshotMs = INTERVAL_SNAPSHOT_MS }) {
   const { Room, UserActionLog, SystemLog, SummarySnapshot } = models;
   const router = express.Router();
 
@@ -62,18 +63,23 @@ function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = (
   }));
 
   // スナップショットの一覧（人数だけ）。?day=YYYY-MM-DD でその日だけ、all か省略で全部
+  // ?source=interval で一定間隔の記録だけ（数が多いので、省略したときは手動・自動だけを返す）
   router.get('/rooms/:roomId/summary/snapshots', asyncHandler('GET summary snapshots', async (req, res) => {
     const room = await findRoomForSummary(req, res);
     if (!room) return;
     const day = readDayParam(req, 'all');
-    const filter = { docId: room.docId };
+    const isInterval = req.query.source === 'interval';
+    const filter = {
+      docId: room.docId,
+      source: isInterval ? 'interval' : { $in: ['manual', 'auto'] },
+    };
     if (day !== 'all') {
       if (!DAY_PATTERN.test(day)) return res.status(400).json({ error: INVALID_DAY_MESSAGE });
       const { from, to } = jstDayRange(day);
       filter.createdAt = { $gte: new Date(from), $lt: new Date(to) };
     }
     const snapshots = await SummarySnapshot.find(filter, { __v: 0, docId: 0, roomId: 0 }).sort({ createdAt: 1 }).lean();
-    res.json({ snapshots });
+    res.json(isInterval ? { snapshots, intervalMs: intervalSnapshotMs } : { snapshots });
   }));
 
   // スナップショットを手動で保存する（管理者だけ）。body: { note }
