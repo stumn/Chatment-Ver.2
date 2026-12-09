@@ -343,3 +343,11 @@
   color: var(--text-secondary);
 }
 .snapshot-item__counts > span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 10%ごとの人数（管理者のみ）。「参加者の画面の比率」のカードの中に区切って置く */
+.summary-fine {
+  margin-top: var(--space-lg, 24px);
+  padding-top: var(--space-lg, 24px);
+  border-top: 1px solid var(--border-subtle);
+}
+.summary-fine h3 { margin: 0 0 4px; font-size: var(--font-size-md, 15px); }

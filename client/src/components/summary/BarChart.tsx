@@ -35,6 +35,8 @@ interface BarChartProps {
   height?: number;
   /** 「表で見る」を出すか（管理者のときだけ出す） */
   showTable?: boolean;
+  /** 表の1列目の見出し */
+  tableHeading?: string;
 }
 
 const MARGIN = { top: 24, right: 8, bottom: 48, left: 40 };
@@ -61,7 +63,7 @@ function barPath(x: number, y: number, w: number, h: number): string {
   return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
 }
 
-export const BarChart: React.FC<BarChartProps> = ({ categories, series, categoryColors, unit, ariaLabel, height = 300, showTable = false }) => {
+export const BarChart: React.FC<BarChartProps> = ({ categories, series, categoryColors, unit, ariaLabel, height = 300, showTable = false, tableHeading = 'グループ' }) => {
   // 親の幅に合わせて描き直す（文字の大きさを保つため、viewBox で縮めない）
   const { ref: wrapRef, width } = useContainerWidth<HTMLDivElement>();
   const [hover, setHover] = useState<{ ci: number; x: number; y: number } | null>(null);
@@ -216,7 +218,7 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
           <table>
             <thead>
               <tr>
-                <th scope="col">グループ</th>
+                <th scope="col">{tableHeading}</th>
                 {series.map((s) => <th key={s.key} scope="col">{multi ? s.name : `${unit}数`}</th>)}
               </tr>
             </thead>

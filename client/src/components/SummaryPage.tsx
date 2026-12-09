@@ -5,7 +5,7 @@ import { Heatmap } from './summary/Heatmap';
 import { ShareTrendChart } from './summary/ShareTrendChart';
 import { PersonTimeline } from './summary/PersonTimeline';
 import { SnapshotPanel } from './summary/SnapshotPanel';
-import { GROUP_COLOR_BY_KEY, type SnapshotItem, type TimelineData } from './summary/common';
+import { GROUP_COLORS, GROUP_COLOR_BY_KEY, GROUP_NAMES, type SnapshotItem, type TimelineData } from './summary/common';
 import { setDocumentTitle } from '../utils/documentTitle';
 import { LOCAL_KEYS, localStore } from '../utils/storage';
 
@@ -26,11 +26,19 @@ interface SummaryGroup {
   docPosts: number;
 }
 
+/** 10%ごとの人数（左端=チャット90〜100%）。group はその帯が入る5グループの番号（色分け用） */
+interface SummaryFineBand {
+  group: number;
+  people: number;
+  notMovedPeople: number;
+}
+
 interface SummaryData {
   title: string;
   period: string;
   days: string[];
   groups: SummaryGroup[];
+  fineBands?: SummaryFineBand[];
   notes: {
     totalPeople: number;
     unknownPeople: number;
@@ -161,6 +169,12 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   }
 
   const categories: BarCategory[] = (data?.groups ?? []).map((g) => ({ key: g.key, label: g.label, note: g.rule }));
+  // 10%ごと（管理者だけ）。帯 b はチャット (90-10b)〜(100-10b)%
+  const fineBands = data?.fineBands ?? [];
+  const fineCategories: BarCategory[] = fineBands.map((_, b) => {
+    const hi = 100 - b * 10;
+    return { key: `fine-${b}`, label: [`${hi - 10}〜`, `${hi}%`] };
+  });
   const n = data?.notes;
 
   return (
@@ -218,6 +232,43 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
                 <li>期間中の参加者：合計{n.totalPeople}人</li>
               </ul>
+
+              {isAdmin && fineBands.length > 0 && (
+                <div className="summary-fine">
+                  <h3>10%ごとの人数（管理者のみ）</h3>
+                  <p className="summary-card__sub">横軸はチャットの画面の割合（左ほどチャットが広い）。色は上の5グループです</p>
+                  <ul className="bar-chart__legend">
+                    {GROUP_NAMES.map((name, i) => (
+                      <li key={name}>
+                        <span className="bar-chart__swatch" style={{ background: GROUP_COLORS[i] }} aria-hidden="true" />
+                        {name}
+                      </li>
+                    ))}
+                  </ul>
+                  <BarChart
+                    categories={fineCategories}
+                    series={[{ key: 'people', name: '人数', values: fineBands.map((b) => b.people) }]}
+                    categoryColors={fineBands.map((b) => GROUP_COLORS[b.group])}
+                    unit="人"
+                    ariaLabel="チャットの画面の割合10%ごとの人数"
+                    showTable
+                    tableHeading="チャットの割合"
+                  />
+                  <ul className="summary-notes">
+                    <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています（5グループごとに足すと上のグラフと同じ人数です）。</li>
+                    <li>境目ちょうどは半々から遠いほうの帯に入れています。仕切りを動かしていない人（ちょうど半々）は「50〜60%」に入ります。</li>
+                    <li>
+                      そのうち、自分で仕切りを一度も動かさなかった人：
+                      {fineBands.some((b) => b.notMovedPeople > 0)
+                        ? fineBands
+                            .map((b, i) => (b.notMovedPeople > 0 ? `チャット${fineCategories[i].label.join('')} ${b.notMovedPeople}人` : ''))
+                            .filter(Boolean)
+                            .join('、')
+                        : 'なし'}
+                    </li>
+                  </ul>
+                </div>
+              )}
             </section>
 
             {/* グループごとの投稿の出どころ */}

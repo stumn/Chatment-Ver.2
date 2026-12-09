@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   groupIndexOfRatio,
+  fineBandIndexOfRatio,
+  groupIndexOfFineBand,
   jstDayRange,
   classifyPerson,
   buildTimelines,
@@ -45,7 +47,7 @@ test('B-1：いちばん長くいたグループに入れる', () => {
     { start: 0, end: 10, ratio: 0.0, device: 'desktop' },
     { start: 10, end: 30, ratio: 0.5, device: 'desktop' },
   ];
-  assert.deepEqual(classifyPerson(segs, -Infinity, Infinity), { kind: 'group', index: 2 });
+  assert.deepEqual(classifyPerson(segs, -Infinity, Infinity), { kind: 'group', index: 2, fineBand: 4 });
 });
 
 test('同じ長さのときは半々に近いほう、それも同じなら半々', () => {
@@ -53,12 +55,37 @@ test('同じ長さのときは半々に近いほう、それも同じなら半�
     { start: 0, end: 10, ratio: 0.0, device: 'desktop' }, // チャットだけ
     { start: 10, end: 20, ratio: 0.3, device: 'desktop' }, // チャット多め
   ];
-  assert.deepEqual(classifyPerson(tie1, -Infinity, Infinity), { kind: 'group', index: 1 });
+  assert.deepEqual(classifyPerson(tie1, -Infinity, Infinity), { kind: 'group', index: 1, fineBand: 2 });
   const tie2 = [
     { start: 0, end: 10, ratio: 0.3, device: 'desktop' }, // チャット多め
     { start: 10, end: 20, ratio: 0.7, device: 'desktop' }, // ドキュメント多め
   ];
-  assert.deepEqual(classifyPerson(tie2, -Infinity, Infinity), { kind: 'group', index: 2 });
+  // 半々には一度もいないので、10%ごとの帯は平均の位置（ドキュメント50%＝チャット50〜60%）にする
+  assert.deepEqual(classifyPerson(tie2, -Infinity, Infinity), { kind: 'group', index: 2, fineBand: 4 });
+});
+
+test('10%ごとの帯：境目ちょうどは半々から遠いほう。どの帯も1つのグループに収まる', () => {
+  assert.equal(fineBandIndexOfRatio(0), 0); // チャット100%
+  assert.equal(fineBandIndexOfRatio(0.1), 0); // チャット90%ちょうど → チャット90〜100%（チャットだけ）
+  assert.equal(fineBandIndexOfRatio(0.4), 3); // チャット60%ちょうど → チャット60〜70%（チャット多め）
+  assert.equal(fineBandIndexOfRatio(0.5), 4); // 動かしていない人（ちょうど半々）→ チャット50〜60%
+  assert.equal(fineBandIndexOfRatio(0.6), 6); // チャット40%ちょうど → チャット30〜40%（ドキュメント多め）
+  assert.equal(fineBandIndexOfRatio(0.9), 9);
+  assert.equal(fineBandIndexOfRatio(1), 9);
+  for (let i = 0; i <= 1000; i++) {
+    const r = i / 1000;
+    assert.equal(groupIndexOfFineBand(fineBandIndexOfRatio(r)), groupIndexOfRatio(r), `ratio ${r}`);
+  }
+});
+
+test('グループの中で、いちばん長くいた10%の帯に入れる', () => {
+  // チャットだけ(帯0)に4分、チャット多め(帯1)に3分・(帯3)に5分 → チャット多めの帯3
+  const segs = [
+    { start: 0, end: 4, ratio: 0.02, device: 'desktop' },
+    { start: 4, end: 7, ratio: 0.17, device: 'desktop' },
+    { start: 7, end: 12, ratio: 0.32, device: 'desktop' },
+  ];
+  assert.deepEqual(classifyPerson(segs, -Infinity, Infinity), { kind: 'group', index: 1, fineBand: 3 });
 });
 
 test('スマホの時間のほうが長い人はスマホ、比率が分からない人は不明', () => {
@@ -140,6 +167,16 @@ test('computeSummary：人数・投稿・注記と、日ごとの期間', () => 
   const all = computeSummary({ actionLogs, systemLogs, period: 'all', now });
   assert.deepEqual(all.days, ['2026-11-29', '2026-11-30']);
   assert.deepEqual(all.groups.map((g) => g.people), [1, 0, 1, 0, 1]);
+  // 10%ごと：チャット100%(帯0)・半々ちょうど(帯4)・ドキュメント100%(帯9)。色分け用のグループ番号もつく
+  assert.equal(all.fineBands.length, 10);
+  assert.deepEqual(all.fineBands.map((b, i) => (b.people ? i : -1)).filter((i) => i >= 0), [0, 4, 9]);
+  assert.deepEqual(all.fineBands.map((b) => b.group).join(''), '0111223334');
+  // 誰も仕切りを動かしていないので、全員「動かさなかった人」
+  assert.deepEqual(all.fineBands.map((b) => b.notMovedPeople), all.fineBands.map((b) => b.people));
+  // 5グループごとに足すと、グループの人数と同じ
+  const sums = [0, 0, 0, 0, 0];
+  for (const b of all.fineBands) sums[b.group] += b.people;
+  assert.deepEqual(sums, all.groups.map((g) => g.people));
   assert.deepEqual(all.groups.map((g) => [g.chatPosts, g.docPosts]), [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1]]);
   assert.equal(all.notes.mobilePeople, 1);
   assert.equal(all.notes.unknownPeople, 1);
