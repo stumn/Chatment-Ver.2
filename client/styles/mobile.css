@@ -87,6 +87,20 @@
   justify-content: flex-start;
 }
 
+/* スマホ版のヘッダー：スマホ用のアイコンボタンだけにする。
+   パソコンで「スマホ版」を押したとき（?mobile=true）も、画面幅に関係なく同じ見た目にする */
+.app.mobile-mode .app-header__center-toolbar,
+.app.mobile-mode .app-header__right > .theme-custom-menu-container,
+.app.mobile-mode .app-header__right > .theme-toggle-btn,
+.app.mobile-mode .app-header__right > .app-header__user {
+  display: none !important;
+}
+
+.app.mobile-mode .app-header__right {
+  gap: 5px;
+  margin-left: auto;
+}
+
 @media (max-width: 480px) {
   .app:not(.mobile-mode) {
     padding-left: 0;
