@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, recordLastEdit, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
@@ -110,11 +110,13 @@ export function useEditorKeystrokes({
   }, [contentRef]);
 
   /**
-   * キャレットを指定文字位置に設定する
+   * キャレットを指定文字位置に設定する。
+   * target を渡すとその入力欄に、渡さなければこの行の入力欄に置く
+   * （マージのあとは、この行は消えているので、つないだ先の行の入力欄を渡す）
    */
-  const setCaretAt = useCallback((charPos: number) => {
-    if (!contentRef.current) return;
-    const el = contentRef.current;
+  const setCaretAt = useCallback((charPos: number, target?: HTMLElement) => {
+    const el = target ?? contentRef.current;
+    if (!el) return;
     const sel = window.getSelection();
     if (!sel) return;
 
@@ -516,6 +518,8 @@ export function useEditorKeystrokes({
 
           if (textContent.length > 0 && prevLoroText) {
             prevLoroText.insert(prevTextLen, textContent);
+            // 上の行の投稿者・作成時刻はそのまま。つないだ人は「最後に編集した人」として記録する
+            recordLastEdit(prevMap, currentAuthorInfo);
           }
 
           stream.delete(index, 1);
@@ -533,7 +537,10 @@ export function useEditorKeystrokes({
             const prevContent = prevBlock?.querySelector('.doc-block__content') as HTMLElement;
             if (prevContent) {
               prevContent.focus();
-              setCaretAt(prevTextLen);
+              // つないだ位置にカーソルを置く。以前はこの行（もう消えている）の入力欄に置こうとして何もせず、
+              // カーソルが上の行の先頭に残っていた。続けて Backspace を押すと、行ごとさらに上の行へ
+              // マージされ、元の投稿が消えてしまっていた
+              setCaretAt(prevTextLen, prevContent);
             }
           }, 50);
           return;
@@ -628,8 +635,14 @@ export function useEditorKeystrokes({
         const isSplitByOwner = !hasOriginalAuthor || isSameAuthor(originalAuthor, currentAuthorInfo);
         const nextMainAuthor = isSplitByOwner ? currentAuthorInfo : originalAuthor;
         const nextSubAuthor = hasSubstantialAfter && !isSplitByOwner ? currentAuthorInfo : null;
+        // 行の途中で分けたときは、後ろ半分も元の行の作成時刻を引き継ぐ（チャット順・書き出しで元の位置に並ぶように）。
+        // 行末での Enter（後ろ半分が空）は、今までどおり新しい空の行になる
+        const originalTimestamp = (loroMap?.get('timestamp') as number) || 0;
+        const splitOptions = hasSubstantialAfter && hasOriginalAuthor
+          ? { timestamp: originalTimestamp || undefined, editor: currentAuthorInfo }
+          : undefined;
 
-        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor);
+        insertDocNodeAfter(doc, index, textAfterCursor, nextMainAuthor, nextEmphasis, nextIndent, null, nextSubAuthor, splitOptions);
         onAfterEdit();
         setTimeout(() => focusNextBlock(1), 50);
       }

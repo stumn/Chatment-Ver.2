@@ -36,6 +36,18 @@ function writeAuthorInfo(nodeMap: LoroMap, info: AuthorInfo, prefix: string = ''
   nodeMap.set(`${prefix}authorUserId`, info.userId);
 }
 
+/**
+ * 最後に文を変えた人と時刻を記録する（投稿者 author・作成時刻 timestamp とは別の項目）。
+ * 投稿者と作成時刻は、ほかの人が編集・分割・マージしても変えない。
+ * 古いブロックにはこの項目が無いが、読むところは無いので、無くても動く。
+ */
+export function recordLastEdit(nodeMap: LoroMap, editor: AuthorInfo, at: number = Date.now()): void {
+  nodeMap.set('lastEditedBy', editor.displayName);
+  nodeMap.set('lastEditedByRealName', editor.realName);
+  nodeMap.set('lastEditedByUserId', editor.userId);
+  nodeMap.set('lastEditedAt', at);
+}
+
 /** LoroMapからAuthorInfoを読み取る。後方互換のためフィールドがなければ空文字列で補完 */
 function readAuthorInfo(nodeMap: LoroMap, prefix: string = ''): AuthorInfo {
   const displayName = (nodeMap.get(`${prefix}author`) as string) || '';
@@ -271,7 +283,13 @@ export function insertDocNodeAfter(
   emphasis?: number,
   indent?: number,
   heading?: 'h1' | null,
-  subAuthorInfo?: AuthorInfo | null
+  subAuthorInfo?: AuthorInfo | null,
+  /**
+   * 行の途中で分割したときに使う。
+   * - timestamp：元の行の作成時刻を引き継ぐ（後ろ半分の文を書いた時刻は、元の行の時刻なので）
+   * - editor：分割した人（最後に編集した人として記録する）
+   */
+  options?: { timestamp?: number; editor?: AuthorInfo }
 ): void {
   const stream = getStream(doc);
   const insertPos = targetIndex >= 0 ? targetIndex + 1 : stream.length;
@@ -300,7 +318,10 @@ export function insertDocNodeAfter(
     writeSubAuthors(nodeMap, [subAuthorInfo]);
   }
 
-  nodeMap.set('timestamp', Date.now());
+  nodeMap.set('timestamp', options?.timestamp ?? Date.now());
+  if (options?.editor) {
+    recordLastEdit(nodeMap, options.editor);
+  }
   nodeMap.setContainer('reactions', new LoroMap());
   nodeMap.setContainer('emojiReactions', new LoroMap());
   doc.commit({ message: `doc:${initialAuthorInfo.displayName || 'unknown'}:${blockId}:${text}` });
@@ -697,6 +718,11 @@ export function updateDocContent(
   // 末尾の空の行に書き込んだら、下に空の行を補う（いつも MIN_TRAILING_BLANKS 行残す）
   if (currentLength === 0 && newText.length > 0) {
     fillTrailingBlanksBelow(stream, nodeIndex);
+  }
+
+  // 編集した人と時刻は、投稿者・作成時刻とは別の項目に記録する（投稿者は変えない）
+  if (newText !== currentText) {
+    recordLastEdit(nodeMap, editorInfo);
   }
 
   // 全部消して入れ直すのではなく、変わった部分だけを書き換える。
