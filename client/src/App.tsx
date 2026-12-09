@@ -171,7 +171,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     isReady,
     hasReceivedServerSnapshot,
     triggerSave,
-    ratios,
     undo,
     redo,
     canUndo,
@@ -853,7 +852,6 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 readOnly={isReadOnly}
               />
             }
-            ratios={ratios}
             onSelectRatio={(newRatio) => setRatioWithCause(newRatio, 'telomere')}
           />}
           {!isMobileLayout && !isReadOnly && <div className="split-view__footer">
