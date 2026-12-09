@@ -113,6 +113,11 @@ export function useCautiousPermission({
       authorName,
       beforeBlock,
       afterBlock,
+      logTarget: {
+        targetId: node.blockId,
+        targetAuthor: blockAuthor.realName || null,
+        targetSource: node.type === 'chat' ? 'chat' : node.type === 'doc' ? 'doc' : null,
+      },
     });
 
     if (ok) {
