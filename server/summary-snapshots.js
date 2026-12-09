@@ -17,6 +17,18 @@ const AUTO_SNAPSHOT = {
   COOLDOWN_MS: 3 * 60 * 1000, // 自動保存のあと、次の自動保存まで空ける時間
 };
 
+/**
+ * 一定間隔の保存の設定。
+ * 「丸を見たあとに自分の仕切りが動いたか」をあとで調べるため、分布の変化に関係なく決まった間隔で残す。
+ * 環境変数 SUMMARY_SNAPSHOT_INTERVAL_MS で変えられる（既定は1分）。0 にすると止める。
+ */
+const INTERVAL_SNAPSHOT_MS = (() => {
+  const raw = process.env.SUMMARY_SNAPSHOT_INTERVAL_MS;
+  if (raw === undefined || raw === '') return 60 * 1000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 60 * 1000;
+})();
+
 /** 人数の配列 → 割合の配列 */
 function toShares(groups) {
   const total = groups.reduce((a, b) => a + b, 0);
@@ -84,9 +96,10 @@ function createDetector(config = AUTO_SNAPSHOT) {
 }
 
 /** スナップショットを1件保存する */
-async function saveSnapshot({ SummarySnapshot, Room }, { docId, source, note = '', reason = '', change = null, live }) {
+async function saveSnapshot({ SummarySnapshot, Room }, { docId, source, note = '', reason = '', change = null, live, presence = null }) {
   const room = await Room.findOne({ docId }).select('_id');
   return SummarySnapshot.create({
+    ...(presence ? { connected: presence.connected, mobile: presence.mobile } : {}),
     docId,
     roomId: room ? room._id.toString() : null,
     source,
@@ -135,4 +148,57 @@ function startAutoSnapshot({ SummarySnapshot, Room, getLive, listDocs, config = 
   };
 }
 
-module.exports = { AUTO_SNAPSHOT, toShares, distributionChange, createDetector, saveSnapshot, startAutoSnapshot };
+/** 次の区切りの時刻（ちょうど intervalMs の倍数。1分ごとなら毎分0秒） */
+function nextSlot(now, intervalMs) {
+  return (Math.floor(now / intervalMs) + 1) * intervalMs;
+}
+
+/**
+ * 一定間隔の保存を始める。分布が変わっていなくても、区切りの時刻ごとに保存する。
+ * - getLive(docId) → { bands, groups }（今の仕切りの分布）
+ * - getPresence(docId) → { connected, mobile }（今の接続数）
+ * - listDocs() → 今、接続中の人か仕切りの記録があるルームの docId 一覧
+ * - 開いている（open）ルームで、だれかいるときだけ保存する
+ */
+function startIntervalSnapshot({ SummarySnapshot, Room, getLive, getPresence, listDocs, intervalMs = INTERVAL_SNAPSHOT_MS }) {
+  if (!intervalMs || intervalMs <= 0) return { stop: () => {}, intervalMs: 0 };
+  let timer = null;
+  let stopped = false;
+
+  async function tick() {
+    for (const docId of listDocs()) {
+      try {
+        const live = getLive(docId);
+        const presence = getPresence(docId);
+        const total = live.groups.reduce((a, b) => a + b, 0);
+        if (total === 0 && presence.connected === 0) continue;
+        const room = await Room.findOne({ docId }).select('status');
+        if (!room || room.status !== 'open') continue;
+        await saveSnapshot({ SummarySnapshot, Room }, { docId, source: 'interval', live, presence });
+      } catch (err) {
+        console.error('[Snapshot] Failed to save interval summary snapshot:', err.message);
+      }
+    }
+  }
+
+  // setInterval だと少しずつずれるので、毎回「次の区切り」までの時間を計り直す
+  function schedule() {
+    if (stopped) return;
+    const now = Date.now();
+    timer = setTimeout(async () => {
+      await tick();
+      schedule();
+    }, nextSlot(now, intervalMs) - now);
+    timer.unref?.();
+  }
+  schedule();
+
+  return {
+    stop: () => { stopped = true; clearTimeout(timer); },
+    intervalMs,
+    /** テスト用：今すぐ1回保存する */
+    tick,
+  };
+}
+
+module.exports = { AUTO_SNAPSHOT, INTERVAL_SNAPSHOT_MS, nextSlot, startIntervalSnapshot, toShares, distributionChange, createDetector, saveSnapshot, startAutoSnapshot };

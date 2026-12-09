@@ -106,14 +106,21 @@ const summarySnapshotSchema = new mongoose.Schema({
   docId: { type: String, required: true, index: true },
   roomId: { type: String },
   createdAt: { type: Date, default: Date.now, index: true },
-  source: { type: String, enum: ['manual', 'auto'], required: true },
+  // manual：管理者が保存、auto：分布が大きく変わったとき、interval：一定間隔（既定は1分ごと）
+  source: { type: String, enum: ['manual', 'auto', 'interval'], required: true },
   note: { type: String, default: '' },          // 手動のときのメモ
   reason: { type: String, default: '' },        // 自動のときの理由
   bands: [{ type: Number }],                    // 帯ごとの人数（上端=チャット100%）。2026-12 以降は20帯、それより前の記録は16帯
   groups: [{ type: Number }],                   // 5グループごとの人数
   total: { type: Number, default: 0 },
   change: { type: Number, default: null },      // 自動のとき：前の分布からの変化量（0〜1）
+  // ─── 2026-12 に追加（それより前の記録には無い） ───
+  // その瞬間にルームへ接続していた数（タブの数。PC・スマホ・管理者を含む）と、そのうちスマホ表示の数
+  connected: { type: Number, default: null },
+  mobile: { type: Number, default: null },
 });
+// サマリー画面が「ルーム・種類で絞って時刻順」に読むため
+summarySnapshotSchema.index({ docId: 1, source: 1, createdAt: 1 });
 const SummarySnapshot = mongoose.model('SummarySnapshot', summarySnapshotSchema);
 
 

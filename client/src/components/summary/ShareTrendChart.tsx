@@ -5,12 +5,14 @@ import { GROUP_COLORS, GROUP_NAMES, fmtPeople, hhmm, timeTickIndexes, useContain
  * 5グループの割合の推移（100%積み上げの棒）
  * - 区切りごとに、比率が分かるPC表示の人の中で、各グループが占める割合
  * - 上から チャットだけ → … → ドキュメントだけ（ヒートマップと同じ向き）
+ * - variant='snapshot'：一定間隔のスナップショット（平均ではなく、その瞬間の人数）として説明を出す
  */
 
 const MARGIN = { top: 8, right: 8, bottom: 26, left: 40 };
 const HEIGHT = 220;
 
-export const ShareTrendChart: React.FC<{ data: TimelineData }> = ({ data }) => {
+export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average' | 'snapshot' }> = ({ data, variant = 'average' }) => {
+  const isSnapshot = variant === 'snapshot';
   const { ref, width } = useContainerWidth<HTMLDivElement>();
   const [hover, setHover] = useState<{ col: number; x: number; y: number } | null>(null);
 
@@ -33,7 +35,7 @@ export const ShareTrendChart: React.FC<{ data: TimelineData }> = ({ data }) => {
         ))}
       </ul>
       <div className="bar-chart__plot" ref={ref} onMouseLeave={() => setHover(null)}>
-        <svg width={width} height={HEIGHT} role="img" aria-label="時間ごとの、5グループの割合の推移">
+        <svg width={width} height={HEIGHT} role="img" aria-label={isSnapshot ? '一定間隔で保存した、5グループの割合の推移' : '時間ごとの、5グループの割合の推移'}>
           {[0, 0.5, 1].map((s) => (
             <g key={s}>
               <line className={s === 1 ? 'bar-chart__baseline' : 'bar-chart__grid'} x1={MARGIN.left} x2={MARGIN.left + plotW} y1={yOf(s)} y2={yOf(s)} />
@@ -89,22 +91,39 @@ export const ShareTrendChart: React.FC<{ data: TimelineData }> = ({ data }) => {
           const b = bins[hover.col];
           const total = b.groups.reduce((a, v) => a + v, 0);
           return (
-            <div className="bar-chart__tooltip" style={{ left: Math.min(Math.max(hover.x, 100), width - 100), top: Math.max(hover.y - 12, 0) }} aria-hidden="true">
-              <div className="bar-chart__tooltip-title">{hhmm(b.start)}〜{hhmm(b.start + data.binMs)}</div>
-              {total <= 0 ? (
-                <div>比率が分かる参加者がいません</div>
+            <div
+              className="bar-chart__tooltip"
+              // 説明が長いので、カーソルの上下左右のうち広いほうに出す（端で切れないように）
+              style={{
+                left: hover.x > width / 2 ? hover.x - 12 : hover.x + 12,
+                top: hover.y > HEIGHT / 2 ? hover.y - 12 : hover.y + 12,
+                transform: `translate(${hover.x > width / 2 ? '-100%' : '0'}, ${hover.y > HEIGHT / 2 ? '-100%' : '0'})`,
+              }}
+              aria-hidden="true"
+            >
+              <div className="bar-chart__tooltip-title">
+                {isSnapshot ? `${hhmm(b.start)} の分布` : `${hhmm(b.start)}〜${hhmm(b.start + data.binMs)}`}
+              </div>
+              {isSnapshot && b.missing ? (
+                <div>この時刻の記録はありません（参加者がいなかったか、サーバーが止まっていた）</div>
+              ) : total <= 0 ? (
+                <div>{isSnapshot ? '仕切りを使っている参加者がいません' : '比率が分かる参加者がいません'}</div>
               ) : (
                 GROUP_NAMES.map((name, gi) => (
                   <div key={name} className="bar-chart__tooltip-row">
                     <span className="bar-chart__swatch" style={{ background: GROUP_COLORS[gi] }} aria-hidden="true" />
                     <span>{name}</span>
-                    <strong>{Math.round((b.groups[gi] / total) * 100)}%</strong>
+                    <strong>{isSnapshot ? `${b.groups[gi]}人（${Math.round((b.groups[gi] / total) * 100)}%）` : `${Math.round((b.groups[gi] / total) * 100)}%`}</strong>
                   </div>
                 ))
               )}
-              <div className="share-trend__tooltip-foot">
-                平均 {fmtPeople(total)}人（ほかに比率不明 {fmtPeople(b.unknown)}人、スマホ {fmtPeople(b.mobile)}人）
-              </div>
+              {!(isSnapshot && b.missing) && (
+                <div className="share-trend__tooltip-foot">
+                  {isSnapshot
+                    ? `仕切りを使っていた人 ${total}人${typeof b.connected === 'number' ? `（接続 ${b.connected}、うちスマホ ${b.mobile}）` : ''}`
+                    : `平均 ${fmtPeople(total)}人（ほかに比率不明 ${fmtPeople(b.unknown)}人、スマホ ${fmtPeople(b.mobile)}人）`}
+                </div>
+              )}
             </div>
           );
         })()}

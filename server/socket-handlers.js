@@ -399,6 +399,25 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     getLiveDistribution: (docId) => ratios.distribution(docId),
     /** 仕切りの位置の記録があるルームの一覧 */
     listRatioDocIds: () => ratios.docIds(),
+    /** 今の接続数（タブの数）と、そのうちスマホ表示の数（一定間隔のスナップショット用） */
+    getPresence(docId) {
+      const ids = io.sockets.adapter.rooms.get(docId);
+      let connected = 0;
+      let mobile = 0;
+      for (const id of ids || []) {
+        connected++;
+        if (io.sockets.sockets.get(id)?.device === 'mobile') mobile++;
+      }
+      return { connected, mobile };
+    },
+    /** 接続中の人か、仕切りの位置の記録があるルームの一覧（一定間隔のスナップショット用） */
+    listActiveDocIds() {
+      const ids = new Set(ratios.docIds());
+      for (const s of io.sockets.sockets.values()) {
+        if (s.docId) ids.add(s.docId);
+      }
+      return [...ids];
+    },
     /** 接続中の人がいるか（使われていない文書をメモリから外す判定に使う） */
     isDocInUse: (docId) => (io.sockets.adapter.rooms.get(docId)?.size || 0) > 0,
   };

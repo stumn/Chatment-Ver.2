@@ -343,3 +343,25 @@
   color: var(--text-secondary);
 }
 .snapshot-item__counts > span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 一定間隔のスナップショット */
+.interval-snapshot__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.interval-snapshot__download {
+  padding: 4px 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.interval-snapshot__download:hover { background: var(--bg-secondary); }

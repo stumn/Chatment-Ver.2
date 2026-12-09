@@ -135,6 +135,55 @@ test('サマリーの手動保存：管理者だけ。仕切りを使う人が�
   c.disconnect();
 });
 
+test('一定間隔のスナップショット：接続数・スマホの数つきで保存し、source=interval で読める', async () => {
+  const { startIntervalSnapshot } = require('../summary-snapshots');
+  const room = await createRoom();
+  const pc = await joined(room.docId);
+  const phone = await joined(room.docId, { device: 'mobile' });
+  pc.c.emit('ratioChange', 0.95);
+  await wait(50);
+
+  const runner = startIntervalSnapshot({
+    SummarySnapshot: srv.models.SummarySnapshot,
+    Room: srv.models.Room,
+    getLive: srv.realtime.getLiveDistribution,
+    getPresence: srv.realtime.getPresence,
+    listDocs: srv.realtime.listActiveDocIds,
+    intervalMs: 60 * 60 * 1000, // テスト中に勝手に動かないよう長くして、tick を直接呼ぶ
+  });
+  await runner.tick();
+  runner.stop();
+
+  const base = `/api/rooms/${room.docId}/summary/snapshots?admin=true`;
+  const interval = await (await api(`${base}&source=interval`)).json();
+  assert.equal(interval.snapshots.length, 1);
+  assert.equal(typeof interval.intervalMs, 'number');
+  const s = interval.snapshots[0];
+  assert.equal(s.source, 'interval');
+  assert.deepEqual(s.groups, [0, 0, 0, 0, 1]);
+  assert.equal(s.connected, 2);
+  assert.equal(s.mobile, 1);
+  // 省略したときは、手動・自動だけ（一定間隔の記録は混ぜない）
+  const normal = await (await api(base)).json();
+  assert.equal(normal.snapshots.filter((x) => x.source === 'interval').length, 0);
+
+  // 終了したルームでは保存しない
+  srv.models.Room.docs.find((r) => r.docId === room.docId).status = 'closed';
+  const runner2 = startIntervalSnapshot({
+    SummarySnapshot: srv.models.SummarySnapshot,
+    Room: srv.models.Room,
+    getLive: srv.realtime.getLiveDistribution,
+    getPresence: srv.realtime.getPresence,
+    listDocs: srv.realtime.listActiveDocIds,
+    intervalMs: 60 * 60 * 1000,
+  });
+  await runner2.tick();
+  runner2.stop();
+  assert.equal((await (await api(`${base}&source=interval`)).json()).snapshots.length, 1);
+  pc.c.disconnect();
+  phone.c.disconnect();
+});
+
 // ─── Socket.IO ───
 
 test('存在しないルーム・非公開ルームには入れない', async () => {

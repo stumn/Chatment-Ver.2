@@ -7,7 +7,7 @@ const docs = require('./snapshot-manager');
 const { createApp } = require('./app');
 const { createLoggers } = require('./lib/logs');
 const { registerSocketHandlers } = require('./socket-handlers');
-const { startAutoSnapshot } = require('./summary-snapshots');
+const { startAutoSnapshot, startIntervalSnapshot, INTERVAL_SNAPSHOT_MS } = require('./summary-snapshots');
 const { describeIntegrationConfig } = require('./integration');
 
 const PORT = process.env.PORT || 3005;
@@ -26,6 +26,7 @@ const app = createApp({
   loggers,
   realtime,
   onManualSnapshot: (docId, live) => autoSnapshot?.resetBaseline(docId, live),
+  intervalSnapshotMs: INTERVAL_SNAPSHOT_MS,
 });
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -67,6 +68,15 @@ async function start() {
     Room: models.Room,
     getLive: realtime.getLiveDistribution,
     listDocs: realtime.listRatioDocIds,
+  });
+  // 一定間隔（既定は1分ごと）の分布の保存
+  startIntervalSnapshot({
+    SummarySnapshot: models.SummarySnapshot,
+    Room: models.Room,
+    getLive: realtime.getLiveDistribution,
+    getPresence: realtime.getPresence,
+    listDocs: realtime.listActiveDocIds,
+    intervalMs: INTERVAL_SNAPSHOT_MS,
   });
   // 接続中の人がいない文書は、しばらく使われなければメモリから外す
   docs.startIdleUnload(realtime.isDocInUse);

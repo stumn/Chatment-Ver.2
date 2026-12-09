@@ -68,6 +68,10 @@ export interface TimelineBin {
   groups: number[];
   unknown: number;
   mobile: number;
+  /** 一定間隔のスナップショットのとき：その瞬間の接続数（タブの数） */
+  connected?: number | null;
+  /** 一定間隔のスナップショットのとき：その時刻の記録がない */
+  missing?: boolean;
 }
 
 export interface PersonSegment {
@@ -97,11 +101,14 @@ export interface TimelineData {
 export interface SnapshotItem {
   _id: string;
   createdAt: string;
-  source: 'manual' | 'auto';
+  source: 'manual' | 'auto' | 'interval';
   note: string;
   reason: string;
   bands: number[];
   groups: number[];
   total: number;
   change: number | null;
+  /** その瞬間の接続数（タブの数）と、そのうちスマホ表示の数（2026-12 より前の記録には無い） */
+  connected?: number | null;
+  mobile?: number | null;
 }
