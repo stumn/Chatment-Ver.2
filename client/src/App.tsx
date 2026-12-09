@@ -534,6 +534,20 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
           <div className="app-header__right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {isMobileLayout ? (
               <>
+                {mobileMode && (
+                  <button
+                    className="mobile-version-link"
+                    onClick={() => {
+                      const url = new URL(window.location.href);
+                      url.searchParams.delete('mobile');
+                      url.hash = docId;
+                      window.location.href = url.toString();
+                    }}
+                    title="パソコン版に戻る"
+                  >
+                    PC版
+                  </button>
+                )}
                 <button
                   className={`mobile-view-btn ${mobilePanel === 'doc' ? 'is-active' : ''}`}
                   onClick={() => setMobilePanel('doc')}
