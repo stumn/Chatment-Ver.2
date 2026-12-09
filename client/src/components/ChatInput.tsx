@@ -56,6 +56,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
+      // 日本語入力の変換を確定する Enter では送らない。
+      // Mac の Chrome は変換中（isComposing）、Mac の Safari は変換が終わった直後（keyCode 229）に
+      // key: 'Enter' を送ってくるため、両方を見ないと確定のつもりの Enter で送信・連投されてしまう
+      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       if (useCtrlEnter) {
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();

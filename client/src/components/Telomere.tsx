@@ -1,9 +1,9 @@
-import React, { useRef, useCallback } from 'react';
-import { getRatioColorStyle, formatRatioLabel, ratioBandIndex } from '../utils/splitColor';
+import React, { useRef, useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
+import { getRatioColorStyle, formatRatioLabel, ratioBandIndex, RATIO_STEP_COLORS, ratioStepIndex } from '../utils/splitColor';
 import { emitUserAction } from '../loro/user-action';
+import { liveRatios, INTERP_DELAY_MS, type LiveRatioStore } from '../loro/ratio-store';
 
 export interface TelomereProps {
-  ratios?: { id: string; ratio: number }[];
   myRatio: number;
   onSelectRatio: (ratio: number) => void;
   isDragging?: boolean;
@@ -20,11 +20,13 @@ export const TELOMERE_CONFIG = {
 };
 
 export const Telomere: React.FC<TelomereProps> = ({
-  ratios = [],
   myRatio,
   onSelectRatio,
   isDragging = false,
 }) => {
+  // ほかの参加者：止まっている人の位置と、今動かしている人の番号。
+  // 動いている最中は中身が変わらないので、ここは毎秒20回描き直されない
+  const { settled, movers } = useSyncExternalStore(liveRatios.subscribe, liveRatios.getSnapshot);
   const lastHoverTypeRef = useRef<string | null>(null);
   const hoverThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,7 +62,7 @@ export const Telomere: React.FC<TelomereProps> = ({
   // 自分の位置はローカルの myRatio を使い、サーバー集計とは混ぜない。
   const bandsData = [];
   for (let i = 0; i < NUM_BANDS; i++) {
-    const otherCount = ratios.filter(({ ratio }) => ratioBandIndex(ratio, NUM_BANDS) === i).length;
+    const otherCount = settled.filter((ratio) => ratioBandIndex(ratio, NUM_BANDS) === i).length;
     const count = otherCount + (i === myBand ? 1 : 0);
     if (count > 0 && (i !== myBand || otherCount > 0)) {
       const centerT = (i + 0.5) / NUM_BANDS;
@@ -135,6 +137,14 @@ export const Telomere: React.FC<TelomereProps> = ({
         );
       })}
 
+      {/* ─── 今動かしている人の丸（実際の位置を毎コマ再現） ─── */}
+      <LiveDots
+        store={liveRatios}
+        movers={movers}
+        onSelectRatio={onSelectRatio}
+        onHover={(t) => handleHoverLog('other', 1, t)}
+      />
+
       {/* ─── 自分の丸 (最前面・二重丸・即時追従) ─── */}
       {/* 自分が単独の帯にいる時、またはドラッグ中は手元ピンを表示 */}
       {(!(bandsData.some(({ bandIndex, count }) => bandIndex === myBand && count >= 2)) || isDragging) && (
@@ -161,5 +171,95 @@ export const Telomere: React.FC<TelomereProps> = ({
         </div>
       )}
     </div>
+  );
+};
+
+interface LiveDotsProps {
+  store: LiveRatioStore;
+  movers: number[];
+  onSelectRatio: (ratio: number) => void;
+  onHover: (t: number) => void;
+}
+
+/** 動きを減らす設定（prefers-reduced-motion）か */
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * 今動かしている人の丸。届いた位置（毎秒20回）のあいだを、画面の書き換えごと（毎秒60コマ）に
+ * 直線で補って、実際の位置に置く。React を通さず、丸の位置と色を直接書き換える。
+ * 動きを減らす設定の人には、補わず、今までどおり帯の真ん中に置く（帯をまたいだときだけ動く）。
+ */
+const LiveDots: React.FC<LiveDotsProps> = ({ store, movers, onSelectRatio, onHover }) => {
+  const elements = useRef(new Map<number, HTMLDivElement>());
+  /** 丸ごとに、最後に書いた位置と色（同じなら書き換えない） */
+  const painted = useRef(new Map<number, { top: number; color: number }>());
+
+  // 丸が出た最初のコマから正しい位置に置くため、画面に出る前に1回描く
+  useLayoutEffect(() => {
+    if (movers.length === 0) return;
+    const reduced = prefersReducedMotion();
+    const { NUM_BANDS } = TELOMERE_CONFIG;
+    let frame = 0;
+    const paint = () => {
+      const time = performance.now() - INTERP_DELAY_MS;
+      for (const key of movers) {
+        const el = elements.current.get(key);
+        if (!el) continue;
+        let v = reduced ? store.latestOf(key) : store.positionAt(key, time);
+        if (v === null) continue;
+        if (reduced) v = (ratioBandIndex(v, NUM_BANDS) + 0.5) / NUM_BANDS;
+        const top = Math.round(v * 10000) / 100; // 0.01% 刻み
+        const color = ratioStepIndex(v);
+        const prev = painted.current.get(key);
+        if (prev?.top !== top) el.style.top = `${top}%`;
+        if (prev?.color !== color) el.firstElementChild?.setAttribute('style', `background: ${RATIO_STEP_COLORS[color]}`);
+        if (!prev || prev.top !== top || prev.color !== color) painted.current.set(key, { top, color });
+        el.dataset.ratio = String(v);
+      }
+      frame = requestAnimationFrame(paint);
+    };
+    paint();
+    return () => cancelAnimationFrame(frame);
+  }, [movers, store]);
+
+  // いなくなった丸の記録を消す
+  useEffect(() => {
+    const alive = new Set(movers);
+    for (const key of painted.current.keys()) {
+      if (!alive.has(key)) painted.current.delete(key);
+    }
+  }, [movers]);
+
+  return (
+    <>
+      {movers.map((key) => (
+        <div
+          key={`live-${key}`}
+          className="telomere-band-cluster telomere-live"
+          ref={(el) => {
+            if (el) {
+              if (elements.current.get(key) !== el) painted.current.delete(key);
+              elements.current.set(key, el);
+            } else {
+              elements.current.delete(key);
+            }
+          }}
+          title="今動かしている人 - クリックで自分の仕切りをここに合わせる"
+          onClick={(e) => {
+            e.stopPropagation();
+            const v = Number((e.currentTarget as HTMLDivElement).dataset.ratio);
+            if (Number.isFinite(v)) onSelectRatio(v);
+          }}
+          onMouseEnter={(e) => {
+            const v = Number((e.currentTarget as HTMLDivElement).dataset.ratio);
+            if (Number.isFinite(v)) onHover(v);
+          }}
+        >
+          <div className="telomere-other-dot" />
+        </div>
+      ))}
+    </>
   );
 };

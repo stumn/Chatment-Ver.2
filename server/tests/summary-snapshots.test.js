@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { distributionChange, toShares, createDetector } = require('../summary-snapshots');
+const { distributionChange, toShares, createDetector, nextSlot } = require('../summary-snapshots');
 
 const cfg = { CHECK_INTERVAL_MS: 10000, MIN_PEOPLE: 3, CHANGE_THRESHOLD: 0.3, STABLE_CHECKS: 2, COOLDOWN_MS: 180000 };
 const live = (groups) => ({ bands: [], groups });
@@ -49,4 +49,11 @@ test('手動で保存したら、その分布が新しい基準になる', () =>
   d.resetBaseline('r', live([0, 0, 5, 0, 0]));
   assert.equal(d.check('r', live([0, 0, 5, 0, 0]), 10000).save, false);
   assert.equal(d.check('r', live([0, 0, 5, 0, 0]), 20000).save, false);
+});
+
+test('一定間隔：次の区切りは間隔のちょうど倍数（1分ごとなら毎分0秒）', () => {
+  assert.equal(nextSlot(0, 60000), 60000);
+  assert.equal(nextSlot(59999, 60000), 60000);
+  assert.equal(nextSlot(60000, 60000), 120000);
+  assert.equal(nextSlot(125000, 60000), 180000);
 });

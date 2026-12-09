@@ -51,6 +51,27 @@ function groupIndexOfRatio(docRatio) {
   return 4;
 }
 
+/** 10%ごとの細かい帯の数（サマリーの「参加者の画面の比率」の細分化グラフ用。管理者向け） */
+const FINE_BANDS = 10;
+
+/**
+ * ratio(ドキュメント側) → 0〜9 の細かい帯（左端=チャット90〜100% が 0、右端=チャット0〜10% が 9）。
+ * 境目ちょうどの値は、groupIndexOfRatio と同じく半々から遠いほうに入れる
+ * （例：チャットちょうど60% は「チャット60〜70%」＝チャット多め、ちょうど40% は「チャット30〜40%」＝ドキュメント多め）。
+ * こうすると、どの帯も必ず1つのグループの中に収まる。
+ * ちょうど50%（仕切りを動かしていない人）は「チャット50〜60%」に入れる。
+ */
+function fineBandIndexOfRatio(docRatio) {
+  const doc = Math.round(docRatio * 1000) / 1000;
+  const raw = doc <= 0.5 ? Math.ceil(doc * FINE_BANDS) - 1 : Math.floor(doc * FINE_BANDS);
+  return Math.min(FINE_BANDS - 1, Math.max(0, raw));
+}
+
+/** 細かい帯 → 0〜4 のグループ番号（帯の真ん中の値で決める） */
+function groupIndexOfFineBand(band) {
+  return groupIndexOfRatio((band + 0.5) / FINE_BANDS);
+}
+
 /** 時刻 → 日本時間の日付 'YYYY-MM-DD' */
 function jstDateKey(ms) {
   return new Date(ms + JST_OFFSET_MS).toISOString().slice(0, 10);
@@ -177,6 +198,8 @@ function buildTimelines(actionLogs, systemLogs, { until = Date.now() } = {}) {
  */
 function classifyPerson(segments, from, to) {
   const groupMs = [0, 0, 0, 0, 0];
+  const fineMs = new Array(FINE_BANDS).fill(0);
+  let ratioMsSum = 0; // 比率×時間の合計（平均の位置を出すため）
   let mobileMs = 0;
   let desktopMs = 0; // 比率不明の時間も含む
   for (const s of segments) {
@@ -186,7 +209,11 @@ function classifyPerson(segments, from, to) {
       mobileMs += ms;
     } else {
       desktopMs += ms;
-      if (s.ratio !== null) groupMs[groupIndexOfRatio(s.ratio)] += ms;
+      if (s.ratio !== null) {
+        groupMs[groupIndexOfRatio(s.ratio)] += ms;
+        fineMs[fineBandIndexOfRatio(s.ratio)] += ms;
+        ratioMsSum += s.ratio * ms;
+      }
     }
   }
   if (mobileMs === 0 && desktopMs === 0) return null;
@@ -198,10 +225,34 @@ function classifyPerson(segments, from, to) {
   // いちばん長いグループが複数あるときは、半々に近いほう。
   // 半々からの近さも同じ（例：チャット多め と ドキュメント多め）ときは、半々に入れる。
   const ties = groupMs.map((ms, i) => (ms === max ? i : -1)).filter((i) => i >= 0);
-  if (ties.length === 1) return { kind: 'group', index: ties[0] };
-  const minDist = Math.min(...ties.map((i) => Math.abs(i - HALF_INDEX)));
-  const closest = ties.filter((i) => Math.abs(i - HALF_INDEX) === minDist);
-  return { kind: 'group', index: closest.length === 1 ? closest[0] : HALF_INDEX };
+  let index;
+  if (ties.length === 1) index = ties[0];
+  else {
+    const minDist = Math.min(...ties.map((i) => Math.abs(i - HALF_INDEX)));
+    const closest = ties.filter((i) => Math.abs(i - HALF_INDEX) === minDist);
+    index = closest.length === 1 ? closest[0] : HALF_INDEX;
+  }
+  return { kind: 'group', index, fineBand: pickFineBand(fineMs, index, ratioMsSum / groupMs.reduce((a, b) => a + b, 0)) };
+}
+
+/**
+ * 10%ごとの帯を1つ選ぶ：決まったグループの中の帯のうち、いちばん長くいた帯。
+ * （グループの中から選ぶので、細かいグラフを5グループごとに足すと「参加者の画面の比率」と同じ人数になる）
+ * 同じ長さのときは、50%に近いほう。
+ * そのグループに一度もいなかった人（同じ長さで半々に入れた人など）は、平均の位置に近い、グループの中の帯にする。
+ */
+function pickFineBand(fineMs, groupIndex, avgDocRatio) {
+  let best = -1;
+  for (let b = 0; b < FINE_BANDS; b++) {
+    if (groupIndexOfFineBand(b) !== groupIndex || fineMs[b] <= 0) continue;
+    if (best < 0 || fineMs[b] > fineMs[best]) best = b;
+    else if (fineMs[b] === fineMs[best] && Math.abs(b + 0.5 - FINE_BANDS / 2) < Math.abs(best + 0.5 - FINE_BANDS / 2)) best = b;
+  }
+  if (best >= 0) return best;
+  const inGroup = [];
+  for (let b = 0; b < FINE_BANDS; b++) if (groupIndexOfFineBand(b) === groupIndex) inGroup.push(b);
+  const avgBand = fineBandIndexOfRatio(avgDocRatio);
+  return Math.min(inGroup[inGroup.length - 1], Math.max(inGroup[0], avgBand));
 }
 
 // ─── 自分で仕切りを動かしたか ─────────────────────────────
@@ -316,6 +367,10 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   const movers = collectMovers(actionLogs, from, to);
   // notMovedPeople：そのグループのうち、期間中に自分で仕切りを一度も動かさなかった人
   const groups = GROUPS.map((g) => ({ ...g, people: 0, notMovedPeople: 0, chatPosts: 0, docPosts: 0 }));
+  // 10%ごとの人数（左端=チャット90〜100%）。group はその帯が入るグループの番号
+  // people：期間中に自分で仕切りを動かしたことがある人だけ（一度も動かさなかった人は除く）
+  // notMovedPeople：除いた人（その帯にいたが、期間中に自分で仕切りを一度も動かさなかった人）
+  const fineBands = Array.from({ length: FINE_BANDS }, (_, b) => ({ group: groupIndexOfFineBand(b), people: 0, notMovedPeople: 0 }));
   const notes = {
     totalPeople: people.size,
     unknownPeople: 0,
@@ -328,7 +383,10 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   for (const [name, c] of people) {
     if (c.kind === 'group') {
       groups[c.index].people++;
-      if (!movers.has(name)) {
+      if (movers.has(name)) {
+        if (c.fineBand >= 0) fineBands[c.fineBand].people++;
+      } else {
+        if (c.fineBand >= 0) fineBands[c.fineBand].notMovedPeople++;
         groups[c.index].notMovedPeople++;
         notes.notMovedPeople++;
       }
@@ -343,7 +401,7 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
     else notes.unknownPosts[p.source]++;
   }
 
-  return { period, days, groups, notes, generatedAt: new Date(now).toISOString() };
+  return { period, days, groups, fineBands, notes, generatedAt: new Date(now).toISOString() };
 }
 
 // ─── 時間の流れ（ヒートマップ・割合の推移・個人の推移） ───
@@ -491,7 +549,10 @@ async function getRoomTimeline(models, docId, period, { includePeople = false } 
 module.exports = {
   GROUPS,
   NUM_BANDS,
+  FINE_BANDS,
   groupIndexOfRatio,
+  fineBandIndexOfRatio,
+  groupIndexOfFineBand,
   bandIndexOfRatio,
   chooseBinMs,
   computeTimeline,

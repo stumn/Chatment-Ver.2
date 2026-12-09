@@ -1,8 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import { decodeImportBlobMeta, type LoroDoc } from 'loro-crdt';
 import { setUserActionSender } from './user-action';
-import { RatioList, type RatioDelta } from './ratio-list';
-import type { RatioEntry } from '../types';
+import { liveRatios, type FullRatioEntry, type RatioDelta } from './ratio-store';
 
 export type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 export type RoomStatus = 'open' | 'closed' | 'hidden';
@@ -19,7 +18,6 @@ interface SyncClientOptions {
   onSnapshotReceived?: () => void;
   onConnectionChange: (state: ConnectionState) => void;
   onUserCountChange?: (count: number) => void;
-  onRatioChange?: (ratios: RatioEntry[]) => void;
   /** ルームの状態（開いている / 終了 / 非公開）が分かったとき・変わったとき */
   onRoomStatusChange?: (status: RoomStatus) => void;
   /** ルームに入れなかったとき（存在しない・非公開） */
@@ -38,7 +36,7 @@ let socket: Socket | null = null;
  * Initialize the sync client and connect to the server.
  */
 export function initSyncClient(options: SyncClientOptions): () => void {
-  const { doc, docId, onRemoteUpdate, onConnectionChange, onUserCountChange, onRatioChange } = options;
+  const { doc, docId, onRemoteUpdate, onConnectionChange, onUserCountChange } = options;
   onConnectionChange('connecting');
 
   // 終了・非公開のルームでは、自分の変更をサーバーへ送らない（サーバー側でも断られる）
@@ -168,21 +166,24 @@ export function initSyncClient(options: SyncClientOptions): () => void {
   socket.on('user-count', (count: number) => {
     onUserCountChange?.(count);
   });
-  // 仕切りの位置：入室時などに全員分の一覧、その後は変わった人の分だけが届く
-  const ratioList = new RatioList();
-  socket.on('ratioChange', (ratios: RatioEntry[]) => {
-    ratioList.replace(Array.isArray(ratios) ? ratios : []);
-    onRatioChange?.(ratioList.toArray(docId));
+  // 仕切りの位置：入室時などに全員分の一覧、その後は変わった人の分だけが毎秒最大20回届く。
+  // React の状態には入れず、丸の表示（Telomere）が liveRatios から直接読む
+  liveRatios.clear();
+  socket.on('ratioKey', (key: number) => {
+    liveRatios.setMyKey(key);
+  });
+  socket.on('ratioChange', (ratios: FullRatioEntry[]) => {
+    liveRatios.replace(ratios, socket?.id);
   });
   socket.on('ratioDelta', (delta: RatioDelta) => {
-    ratioList.apply(delta);
-    onRatioChange?.(ratioList.toArray(docId));
+    liveRatios.applyDelta(delta);
   });
 
   // Cleanup function
   return () => {
     clearRetry();
     unsubscribeLocalUpdates();
+    liveRatios.clear();
     setUserActionSender(null);
     if (socket) {
       socket.disconnect();
