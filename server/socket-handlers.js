@@ -25,7 +25,7 @@ function ratioRoomOf(docId) {
  *   models: { User, Room, RoomMember }
  *   docs: { getSnapshot, applyUpdate } — 文書の読み込みと更新（snapshot-manager）
  *   saveSystemLog, saveUserActionLog — ログの保存
- *   onActivity(docId, kind, key) — 投稿（kind: 'posts'）・入室（kind: 'logins'）があったとき（自動保存の検知用。省略可）
+ *   onActivity(docId, kind, key) — 投稿（kind: 'posts'）・入室（'logins'）・退室（'leave'）があったとき（自動保存の検知用。省略可）
  *
  * 戻り値は、REST API やスナップショットの自動検知から使う操作の一覧。
  */
@@ -388,6 +388,8 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       // 1秒待ちの途中で切れた場合も、最後の比率を取りこぼさないよう保存する
       ratioStateLog.flushNow(socket);
       await saveSystemLog('info', 'disconnect', { socketId: socket.id, userName: socket.userName, reason }, socket.roomId, socket.docId);
+      // 出ていった時刻（すぐ戻ってきた人を、入室が多いの検知で数えないため）
+      if (socket.docId && socket.userName && !socket.isAdmin) onActivity(socket.docId, 'leave', socket.userName);
 
       // 接続切断後、猶予を経て丸の集計から除外する
       ratios.scheduleRemoval(socket.id, DISCONNECT_GRACE_PERIOD_MS, scheduleEmitRatios);

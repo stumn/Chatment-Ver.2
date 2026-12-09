@@ -1,8 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createPostCounter, createActivityDetector, describeActivity } = require('../lib/activity');
+const { createPostCounter, createActivityDetector, describeActivity, minCountOf } = require('../lib/activity');
 
-const cfg = { WINDOW_MS: 180000, BASELINE_MS: 1800000, MIN_COUNT: { posts: 5, logins: 5 }, RATIO: 2, MIN_GAP_MS: 180000 };
+const cfg = {
+  WINDOW_MS: 180000,
+  BASELINE_MS: 1800000,
+  MIN_COUNT: { posts: { base: 5, perPerson: 0.15 }, logins: { base: 5, perPerson: 0.1 } },
+  RATIO: 2,
+  MIN_GAP_MS: 180000,
+  REJOIN_GRACE_MS: 600000,
+};
 const MIN = 60000;
 
 test('投稿の数え方：チャットは1件ずつ、ドキュメントは空の行に初めて本文が入ったときだけ', () => {
@@ -67,4 +74,32 @@ test('入室が多い：同じ名前のつなぎ直しは1人と数える', () =
 test('理由の文', () => {
   assert.equal(describeActivity({ kind: 'posts', count: 12, baseline: 0 }, cfg), '投稿が多くなりました（直近3分で12件）');
   assert.equal(describeActivity({ kind: 'logins', count: 8, baseline: 2 }, cfg), '入室が多くなりました（直近3分で8人。ふだんの約4.0倍）');
+});
+
+test('最低件数は想定参加者数から決める（100人なら投稿15件・入室10人、少ない・不明なら5）', () => {
+  assert.equal(minCountOf('posts', 100, cfg), 15);
+  assert.equal(minCountOf('logins', 100, cfg), 10);
+  assert.equal(minCountOf('posts', 10, cfg), 5);
+  assert.equal(minCountOf('posts', undefined, cfg), 5);
+  const d = createActivityDetector(cfg);
+  for (let i = 0; i < 14; i++) d.record('r', 'posts', 1000 + i);
+  assert.deepEqual(d.check('r', 2000, { expected: 100 }), []);
+  d.record('r', 'posts', 2001);
+  assert.equal(d.check('r', 3000, { expected: 100 }).length, 1);
+});
+
+test('入室：10分以内に出ていった人が戻っても数えない（全員のつなぎ直しで記録しない）', () => {
+  const d = createActivityDetector(cfg);
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  for (const n of names) d.record('r', 'logins', 0, n);
+  d.check('r', 1000); // 最初の入室の山はここで記録される
+  // 20分後、全員が一度切れてすぐ戻る
+  const t = 20 * MIN;
+  for (const n of names) d.record('r', 'leave', t, n);
+  for (const n of names) d.record('r', 'logins', t + 5000, n);
+  assert.deepEqual(d.check('r', t + 6000), []);
+  // 出ていってから10分より後に戻った人は、入室として数える
+  const t2 = t + 11 * MIN;
+  for (const n of names) d.record('r', 'logins', t2, n);
+  assert.equal(d.check('r', t2 + 1000).length, 1);
 });

@@ -141,7 +141,9 @@ function startAutoSnapshot({ SummarySnapshot, Room, getLive, listDocs, activity 
             change: Number(result.change.toFixed(3)),
           });
         }
-        for (const hit of activity ? activity.check(docId, now) : []) {
+        // 投稿・入室の最低件数は、ルームの想定参加者数から決める
+        const roomInfo = activity ? await Room.findOne({ docId }).select('status expectedParticipants') : null;
+        for (const hit of activity ? activity.check(docId, now, { expected: roomInfo?.expectedParticipants }) : []) {
           found.push({
             trigger: hit.kind,
             reason: describeActivity(hit),

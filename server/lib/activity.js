@@ -5,8 +5,12 @@
  * - 入室：ルームに入った人（同じ名前は、窓の中で1人と数える。つなぎ直しを重ねて数えないため）
  *
  * 「多い」の判定：直近 WINDOW_MS の件数が、次の両方を満たしたとき
- *   1. MIN_COUNT 以上（人が少ないルームで、少しの投稿を「多い」としないため）
+ *   1. 最低件数以上（人が少ないときに、少しの投稿を「多い」としないため）。
+ *      最低件数はルームの想定参加者数から決める：max(base, 想定参加者数 × perPerson)
+ *      例）想定100人 → 投稿は3分で15件、入室は3分で10人
  *   2. 直前 BASELINE_MS の「窓あたりの平均」の RATIO 倍以上（いつも多いルームで、ふだんの量を「多い」としないため）
+ * 入室は、REJOIN_GRACE_MS 以内に出ていった人が戻ってきた場合は数えない
+ * （Wi-Fi が切れて全員がつなぎ直したときに「入室が多い」と記録しないため）。
  * 1回記録したら、件数がしきい値を下回るまでは同じ種類を記録しない（1つの山で1回）。さらに MIN_GAP_MS は空ける。
  *
  * 記録はサーバーのメモリだけに持つ（再起動すると、ふだんの量はまた0から数える）。
@@ -15,10 +19,21 @@
 const ACTIVITY = {
   WINDOW_MS: 3 * 60 * 1000, // 直近何分の件数を見るか
   BASELINE_MS: 30 * 60 * 1000, // 「ふだん」として比べる長さ
-  MIN_COUNT: { posts: 5, logins: 5 }, // これより少なければ「多い」としない
+  // 最低件数：max(base, 想定参加者数 × perPerson)。想定参加者数が分からないときは base
+  MIN_COUNT: {
+    posts: { base: 5, perPerson: 0.15 },
+    logins: { base: 5, perPerson: 0.1 },
+  },
   RATIO: 2, // ふだんの何倍で「多い」とするか
   MIN_GAP_MS: 3 * 60 * 1000, // 同じ種類の記録どうしを空ける時間
+  REJOIN_GRACE_MS: 10 * 60 * 1000, // 出ていってから、この時間内に戻ったら入室と数えない
 };
+
+/** 最低件数（想定参加者数に合わせる） */
+function minCountOf(kind, expected, config = ACTIVITY) {
+  const { base, perPerson } = config.MIN_COUNT[kind];
+  return typeof expected === 'number' && expected > 0 ? Math.max(base, Math.ceil(expected * perPerson)) : base;
+}
 
 const KINDS = ['posts', 'logins'];
 
@@ -88,18 +103,34 @@ function createActivityDetector(config = ACTIVITY) {
         events: { posts: [], logins: [] },
         armed: { posts: true, logins: true },
         lastAt: { posts: -Infinity, logins: -Infinity },
+        lastLeftAt: new Map(), // 名前 -> 最後に出ていった時刻
       };
       rooms.set(docId, r);
     }
     return r;
   }
 
+  /**
+   * 出来事を足す。kind: 'posts' | 'logins' | 'leave'（出ていった。入室の数え方にだけ使う）
+   * key：入室・退室では名前
+   */
   function record(docId, kind, now, key = '') {
-    if (!docId || !KINDS.includes(kind)) return;
-    roomOf(docId, now).events[kind].push({ t: now, key });
+    if (!docId) return;
+    if (kind === 'leave') {
+      if (key) roomOf(docId, now).lastLeftAt.set(key, now);
+      return;
+    }
+    if (!KINDS.includes(kind)) return;
+    const r = roomOf(docId, now);
+    if (kind === 'logins' && key) {
+      const left = r.lastLeftAt.get(key);
+      if (left !== undefined && now - left <= config.REJOIN_GRACE_MS) return; // つなぎ直し
+    }
+    r.events[kind].push({ t: now, key });
   }
 
-  function check(docId, now) {
+  /** expected：ルームの想定参加者数（最低件数を決めるのに使う） */
+  function check(docId, now, { expected } = {}) {
     const r = rooms.get(docId);
     if (!r) return [];
     const windowStart = now - config.WINDOW_MS;
@@ -116,7 +147,7 @@ function createActivityDetector(config = ACTIVITY) {
       const baseline = baselineSpan >= config.WINDOW_MS
         ? countIn(events, kind, baselineStart, windowStart) / (baselineSpan / config.WINDOW_MS)
         : 0;
-      const threshold = Math.max(config.MIN_COUNT[kind], Math.ceil(config.RATIO * baseline));
+      const threshold = Math.max(minCountOf(kind, expected, config), Math.ceil(config.RATIO * baseline));
 
       if (count < threshold) {
         r.armed[kind] = true; // 山が終わったので、次の山を記録できる
@@ -148,4 +179,4 @@ function describeActivity({ kind, count, baseline }, config = ACTIVITY) {
   return `${head}${times}）`;
 }
 
-module.exports = { ACTIVITY, createPostCounter, createActivityDetector, describeActivity };
+module.exports = { ACTIVITY, minCountOf, createPostCounter, createActivityDetector, describeActivity };
