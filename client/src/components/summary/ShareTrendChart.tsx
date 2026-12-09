@@ -18,6 +18,8 @@ export interface ChartMarker {
   key: string;
   at: number;
   label: string;
+  /** 色分け用の種類（CSS の mark--<kind>） */
+  kind?: string;
 }
 
 export const ShareTrendChart: React.FC<{
@@ -117,14 +119,15 @@ export const ShareTrendChart: React.FC<{
             </text>
           ))}
           {/* 印（自動保存の時刻）：上に▼、グラフに点線 */}
-          {[...markersByCol.keys()].map((col) => {
+          {[...markersByCol.entries()].map(([col, ms]) => {
             const cx = MARGIN.left + (col + 0.5) * cellW;
-            return (
-              <g key={`m-${col}`} className="share-trend__marker" aria-hidden="true">
-                <line x1={cx} x2={cx} y1={MARGIN.top} y2={MARGIN.top + plotH} />
-                <path d={`M${cx - 5},${MARGIN.top - 12} L${cx + 5},${MARGIN.top - 12} L${cx},${MARGIN.top - 4} Z`} />
+            // 同じ棒に複数の印があるときは、▼を少しずつ上にずらして重ねる
+            return ms.map((m, i) => (
+              <g key={m.key} className={`share-trend__marker mark--${m.kind ?? 'ratio'}`} aria-hidden="true">
+                {i === 0 && <line x1={cx} x2={cx} y1={MARGIN.top} y2={MARGIN.top + plotH} />}
+                <path d={`M${cx - 5},${MARGIN.top - 12 + i * 4} L${cx + 5},${MARGIN.top - 12 + i * 4} L${cx},${MARGIN.top - 4 + i * 4} Z`} />
               </g>
-            );
+            ));
           })}
         </svg>
 
@@ -160,7 +163,7 @@ export const ShareTrendChart: React.FC<{
                 ))
               )}
               {(markersByCol.get(hover.col) || []).map((m) => (
-                <div key={m.key} className="share-trend__tooltip-marker">▼ {m.label}</div>
+                <div key={m.key} className={`share-trend__tooltip-marker mark--${m.kind ?? 'ratio'}`}>▼ {m.label}</div>
               ))}
               {!(isSnapshot && b.missing) && (
                 <div className="share-trend__tooltip-foot">

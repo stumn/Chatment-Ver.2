@@ -1,13 +1,14 @@
 import React, { useMemo } from 'react';
 import { ShareTrendChart, type ChartMarker } from './ShareTrendChart';
 import { SnapshotEventList } from './SnapshotPanel';
-import { GROUP_NAMES, NUM_BANDS, hhmm, type SnapshotItem, type TimelineBin, type TimelineData } from './common';
+import { GROUP_NAMES, NUM_BANDS, TRIGGER_LABELS, hhmm, markKindOf, type SnapshotItem, type SnapshotTrigger, type TimelineBin, type TimelineData } from './common';
 
 /**
  * 一定間隔のスナップショット（既定は1分ごと）
  * - サーバーが区切りの時刻ごとに保存した「その瞬間の仕切りの分布」を、5グループの割合の推移として表示する
  * - 記録のない時刻（参加者がいない・サーバーが止まっていた）は空けておき、時間軸が詰まらないようにする
- * - 自動保存（分布が大きく変わったとき）の時刻は、グラフに▼と点線で印を付け、下に一覧で目立たせる
+ * - 自動保存の時刻（仕切りの分布が大きく変わった・投稿が多い・入室が多い）は、
+ *   グラフに▼と点線で印を付け（きっかけごとに色分け）、下に一覧で目立たせる
  * - 管理者だけ：CSV でダウンロードできる（分析用。名前は含まない）
  */
 
@@ -100,16 +101,32 @@ export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, inte
         key: e._id,
         at,
         label: e.source === 'auto' ? e.reason || '分布が大きく変わりました' : `手動保存${e.note ? `：${e.note}` : ''}`,
+        kind: markKindOf(e),
       }));
   }, [events, timeline, intervalMs]);
 
-  const eventList = (
+  // きっかけごとの件数（凡例に出す）
+  const countByKind = (k: SnapshotTrigger) => events.filter((e) => markKindOf(e) === k).length;
+  const legend = (
+    <ul className="interval-snapshot__mark-legend">
+      {(Object.keys(TRIGGER_LABELS) as SnapshotTrigger[]).map((k) => (
+        <li key={k} className={`mark--${k}`}>
+          <span className="mark-icon" aria-hidden="true">▼</span>
+          {k === 'ratio' ? '仕切りの分布が大きく変わった' : k === 'posts' ? '投稿が多い' : '入室が多い'}（{countByKind(k)}件）
+        </li>
+      ))}
+    </ul>
+  );
+
+  // 凡例は1か所だけ：グラフがあればグラフの上、なければ一覧の上
+  const eventList = (withLegend: boolean) => (
     <div className="interval-snapshot__events">
       <h3 className="interval-snapshot__events-title">
         <span className="interval-snapshot__events-mark" aria-hidden="true">▼</span>
-        分布が大きく変わった時刻（{events.length}件）
+        自動で記録した時刻（{events.length}件）
       </h3>
-      <SnapshotEventList snapshots={events} emptyText="この期間に、分布が大きく変わった記録はありません。" />
+      {withLegend && legend}
+      <SnapshotEventList snapshots={events} emptyText="この期間に、自動で記録したものはありません。" />
     </div>
   );
 
@@ -117,7 +134,7 @@ export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, inte
     return (
       <>
         <p className="summary-empty">{emptyChartText}</p>
-        {eventList}
+        {eventList(true)}
       </>
     );
   }
@@ -139,8 +156,9 @@ export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, inte
           </button>
         )}
       </div>
+      {legend}
       <ShareTrendChart data={timeline} variant="snapshot" markers={markers} />
-      {eventList}
+      {eventList(false)}
     </div>
   );
 };

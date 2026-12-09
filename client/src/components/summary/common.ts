@@ -111,4 +111,22 @@ export interface SnapshotItem {
   /** その瞬間の接続数（タブの数）と、そのうちスマホ表示の数（2026-12 より前の記録には無い） */
   connected?: number | null;
   mobile?: number | null;
+  /** 自動のとき：何で保存したか（無い記録は ratio として扱う） */
+  trigger?: SnapshotTrigger;
+  /** posts / logins のとき：直近の件数・ふだんの窓あたりの平均・しきい値 */
+  metrics?: { count: number; baseline: number; threshold: number } | null;
+}
+
+/** 自動保存のきっかけ */
+export type SnapshotTrigger = 'ratio' | 'posts' | 'logins';
+
+export const TRIGGER_LABELS: Record<SnapshotTrigger, string> = {
+  ratio: '仕切りの分布',
+  posts: '投稿',
+  logins: '入室',
+};
+
+/** 印の種類（自動はきっかけ、手動は manual） */
+export function markKindOf(s: SnapshotItem): SnapshotTrigger | 'manual' {
+  return s.source === 'auto' ? s.trigger ?? 'ratio' : 'manual';
 }

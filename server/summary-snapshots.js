@@ -29,6 +29,8 @@ const INTERVAL_SNAPSHOT_MS = (() => {
   return Number.isFinite(n) && n >= 0 ? n : 60 * 1000;
 })();
 
+const { describeActivity } = require('./lib/activity');
+
 /** 人数の配列 → 割合の配列 */
 function toShares(groups) {
   const total = groups.reduce((a, b) => a + b, 0);
@@ -96,9 +98,11 @@ function createDetector(config = AUTO_SNAPSHOT) {
 }
 
 /** スナップショットを1件保存する */
-async function saveSnapshot({ SummarySnapshot, Room }, { docId, source, note = '', reason = '', change = null, live, presence = null }) {
+async function saveSnapshot({ SummarySnapshot, Room }, { docId, source, note = '', reason = '', change = null, live, presence = null, trigger = null, metrics = null }) {
   const room = await Room.findOne({ docId }).select('_id');
   return SummarySnapshot.create({
+    ...(trigger ? { trigger } : {}),
+    ...(metrics ? { metrics } : {}),
     ...(presence ? { connected: presence.connected, mobile: presence.mobile } : {}),
     docId,
     roomId: room ? room._id.toString() : null,
@@ -113,28 +117,44 @@ async function saveSnapshot({ SummarySnapshot, Room }, { docId, source, note = '
 }
 
 /**
- * 自動検知を始める。
- * getLive(docId) → { bands, groups }、listDocs() → 今仕切りの記録があるルームの docId 一覧
+ * 自動検知を始める。10秒ごとに次の2つを確かめ、当てはまったら保存する。
+ * - 仕切りの分布が大きく変わった（trigger: 'ratio'）
+ * - 投稿・入室が多い（trigger: 'posts' | 'logins'。activity を渡したときだけ）
+ * getLive(docId) → { bands, groups }、listDocs() → 確かめるルームの docId 一覧
+ * activity：lib/activity.js の createActivityDetector の戻り値（投稿・入室を記録しているもの）
  */
-function startAutoSnapshot({ SummarySnapshot, Room, getLive, listDocs, config = AUTO_SNAPSHOT }) {
+function startAutoSnapshot({ SummarySnapshot, Room, getLive, listDocs, activity = null, config = AUTO_SNAPSHOT }) {
   const detector = createDetector(config);
   const timer = setInterval(async () => {
-    for (const docId of listDocs()) {
+    const docIds = new Set([...listDocs(), ...(activity ? activity.docIds() : [])]);
+    for (const docId of docIds) {
       // 1つのルームで思わぬエラーが起きても、他のルームの検知は続ける
       try {
+        const now = Date.now();
         const live = getLive(docId);
-        const result = detector.check(docId, live, Date.now());
-        if (!result.save) continue;
+        const found = [];
+        const result = detector.check(docId, live, now);
+        if (result.save) {
+          found.push({
+            trigger: 'ratio',
+            reason: `分布が大きく変わりました（変化量 ${Math.round(result.change * 100)}%）`,
+            change: Number(result.change.toFixed(3)),
+          });
+        }
+        for (const hit of activity ? activity.check(docId, now) : []) {
+          found.push({
+            trigger: hit.kind,
+            reason: describeActivity(hit),
+            metrics: { count: hit.count, baseline: hit.baseline, threshold: hit.threshold },
+          });
+        }
+        if (found.length === 0) continue;
         const room = await Room.findOne({ docId }).select('status');
         if (!room || room.status !== 'open') continue;
-        await saveSnapshot({ SummarySnapshot, Room }, {
-          docId,
-          source: 'auto',
-          reason: `分布が大きく変わりました（変化量 ${Math.round(result.change * 100)}%）`,
-          change: Number(result.change.toFixed(3)),
-          live,
-        });
-        console.log(`[Snapshot] Auto summary snapshot saved for "${docId}" (change ${result.change.toFixed(2)})`);
+        for (const f of found) {
+          await saveSnapshot({ SummarySnapshot, Room }, { docId, source: 'auto', live, ...f });
+          console.log(`[Snapshot] Auto summary snapshot saved for "${docId}" (${f.reason})`);
+        }
       } catch (err) {
         console.error('[Snapshot] Failed to save auto summary snapshot:', err.message);
       }

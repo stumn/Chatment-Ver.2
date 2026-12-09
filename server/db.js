@@ -118,6 +118,11 @@ const summarySnapshotSchema = new mongoose.Schema({
   // その瞬間にルームへ接続していた数（タブの数。PC・スマホ・管理者を含む）と、そのうちスマホ表示の数
   connected: { type: Number, default: null },
   mobile: { type: Number, default: null },
+  // 自動のとき：何で保存したか（ratio：分布が大きく変わった、posts：投稿が多い、logins：入室が多い）
+  // 2026-12 より前の自動の記録には無い（すべて ratio）
+  trigger: { type: String, enum: ['ratio', 'posts', 'logins'] },
+  // posts / logins のとき：{ count: 直近の件数, baseline: ふだんの窓あたりの平均, threshold: しきい値 }
+  metrics: { type: mongoose.Schema.Types.Mixed },
 });
 // サマリー画面が「ルーム・種類で絞って時刻順」に読むため
 summarySnapshotSchema.index({ docId: 1, source: 1, createdAt: 1 });

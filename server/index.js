@@ -9,6 +9,7 @@ const { createLoggers } = require('./lib/logs');
 const { registerSocketHandlers } = require('./socket-handlers');
 const { startAutoSnapshot, startIntervalSnapshot, INTERVAL_SNAPSHOT_MS } = require('./summary-snapshots');
 const { describeIntegrationConfig } = require('./integration');
+const { createActivityDetector } = require('./lib/activity');
 
 const PORT = process.env.PORT || 3005;
 
@@ -19,6 +20,8 @@ const loggers = createLoggers(models);
 const realtime = {};
 // スナップショットの自動検知（サーバー起動時に始める）
 let autoSnapshot = null;
+// 投稿・入室が多いときの検知（自動保存の理由の1つ）
+const activity = createActivityDetector();
 
 const app = createApp({
   models,
@@ -33,7 +36,12 @@ const io = new Server(server, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
   maxHttpBufferSize: 10 * 1024 * 1024,
 });
-Object.assign(realtime, registerSocketHandlers(io, { models, docs, ...loggers }));
+Object.assign(realtime, registerSocketHandlers(io, {
+  models,
+  docs,
+  ...loggers,
+  onActivity: (docId, kind, key) => activity.record(docId, kind, Date.now(), key),
+}));
 
 // ─── Start ──────────────────────────────────────────────
 
@@ -68,6 +76,7 @@ async function start() {
     Room: models.Room,
     getLive: realtime.getLiveDistribution,
     listDocs: realtime.listRatioDocIds,
+    activity,
   });
   // 一定間隔（既定は1分ごと）の分布の保存
   startIntervalSnapshot({

@@ -14,12 +14,18 @@
   --sum-series-chat: #e8793a;
   --sum-series-doc: #3b82f6;
   --sum-heat: #7c3aed; /* ヒートマップ（1色の濃淡） */
+  /* 自動保存の印：何で保存したか（仕切りの分布・投稿・入室）ごとの色 */
+  --sum-mark-ratio: var(--accent-primary);
+  --sum-mark-posts: #15803d;
+  --sum-mark-logins: #a21caf;
 }
 
 [data-theme="dark"] .summary-page {
   --sum-series-chat: #e0713a;
   --sum-series-doc: #5b8fe8;
   --sum-heat: #b794f6;
+  --sum-mark-posts: #4ade80;
+  --sum-mark-logins: #e879f9;
 }
 
 .summary-page {
@@ -292,9 +298,12 @@
   border: 1px solid var(--border-medium);
   color: var(--text-secondary);
 }
-.snapshot-item__badge--auto { border-color: var(--accent-primary); color: var(--accent-primary); font-weight: 600; }
-/* 自動保存（分布が大きく変わったとき）は、左の線で目立たせる */
-.snapshot-item--auto { border-left: 3px solid var(--accent-primary); }
+.snapshot-item__badge--auto { border-color: var(--mark-color); color: var(--mark-color); font-weight: 600; }
+/* 自動保存は、何で保存したかの色の線で目立たせる */
+.snapshot-item--auto { border-left: 3px solid var(--mark-color); }
+.mark--ratio { --mark-color: var(--sum-mark-ratio); }
+.mark--posts { --mark-color: var(--sum-mark-posts); }
+.mark--logins { --mark-color: var(--sum-mark-logins); }
 .snapshot-item__text { color: var(--text-secondary); flex: 1 1 auto; min-width: 0; }
 .snapshot-item__total { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .snapshot-item__bar {
@@ -339,9 +348,13 @@
 
 /* 自動保存の印（▼と点線） */
 .share-trend__marker { pointer-events: none; }
-.share-trend__marker line { stroke: var(--accent-primary); stroke-width: 1.5; stroke-dasharray: 3 3; }
-.share-trend__marker path { fill: var(--accent-primary); }
-.share-trend__tooltip-marker { margin-top: 4px; color: var(--accent-primary); font-weight: 600; }
+.share-trend__marker line { stroke: var(--mark-color); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.share-trend__marker path { fill: var(--mark-color); }
+.share-trend__tooltip-marker { margin-top: 4px; color: var(--mark-color); font-weight: 600; }
+/* 印の凡例 */
+.interval-snapshot__mark-legend { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 var(--space-sm); padding: 0; list-style: none; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.interval-snapshot__mark-legend li { display: inline-flex; align-items: center; gap: 4px; }
+.interval-snapshot__mark-legend .mark-icon { color: var(--mark-color); font-size: 0.8em; }
 .interval-snapshot__events { margin-top: var(--space-md); }
 .interval-snapshot__events-title {
   display: flex;
@@ -350,4 +363,4 @@
   margin: 0 0 var(--space-sm);
   font-size: var(--font-size-md);
 }
-.interval-snapshot__events-mark { color: var(--accent-primary); font-size: 0.8em; }
+.interval-snapshot__events-mark { color: var(--text-secondary); font-size: 0.8em; }
