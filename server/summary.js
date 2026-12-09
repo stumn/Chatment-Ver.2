@@ -365,12 +365,14 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   }
 
   const movers = collectMovers(actionLogs, from, to);
-  // notMovedPeople：そのグループのうち、期間中に自分で仕切りを一度も動かさなかった人
-  const groups = GROUPS.map((g) => ({ ...g, people: 0, notMovedPeople: 0, chatPosts: 0, docPosts: 0 }));
-  // 10%ごとの人数（左端=チャット90〜100%）。group はその帯が入るグループの番号
-  // people：期間中に自分で仕切りを動かしたことがある人だけ（一度も動かさなかった人は除く）
-  // notMovedPeople：除いた人（その帯にいたが、期間中に自分で仕切りを一度も動かさなかった人）
-  const fineBands = Array.from({ length: FINE_BANDS }, (_, b) => ({ group: groupIndexOfFineBand(b), people: 0, notMovedPeople: 0 }));
+  // グループ（5つ）と10%ごとの帯（10本）で、同じ形の数を持つ。
+  // - people / chatPosts / docPosts：全員の人数と、その人たちの投稿数
+  // - notMoved*：そのうち、期間中に自分で仕切りを一度も動かさなかった人の人数・投稿数
+  //   （画面で「動かさなかった人を除く」を選んだときは、引き算して表示する）
+  const emptyCounts = () => ({ people: 0, notMovedPeople: 0, chatPosts: 0, docPosts: 0, notMovedChatPosts: 0, notMovedDocPosts: 0 });
+  const groups = GROUPS.map((g) => ({ ...g, ...emptyCounts() }));
+  // 10%ごと（左端=チャット90〜100%）。group はその帯が入るグループの番号（色分け用）
+  const fineBands = Array.from({ length: FINE_BANDS }, (_, b) => ({ group: groupIndexOfFineBand(b), ...emptyCounts() }));
   const notes = {
     totalPeople: people.size,
     unknownPeople: 0,
@@ -380,14 +382,16 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
     mobilePosts: { chat: 0, doc: 0 },
     includesDeletedPosts: true,
   };
+  /** グループと帯の両方に足す */
+  const addTo = (c, field, n = 1) => {
+    groups[c.index][field] += n;
+    if (c.fineBand >= 0) fineBands[c.fineBand][field] += n;
+  };
   for (const [name, c] of people) {
     if (c.kind === 'group') {
-      groups[c.index].people++;
-      if (movers.has(name)) {
-        if (c.fineBand >= 0) fineBands[c.fineBand].people++;
-      } else {
-        if (c.fineBand >= 0) fineBands[c.fineBand].notMovedPeople++;
-        groups[c.index].notMovedPeople++;
+      addTo(c, 'people');
+      if (!movers.has(name)) {
+        addTo(c, 'notMovedPeople');
         notes.notMovedPeople++;
       }
     } else if (c.kind === 'mobile') notes.mobilePeople++;
@@ -395,9 +399,10 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   }
   for (const p of posts) {
     const c = people.get(p.author);
-    const field = p.source === 'chat' ? 'chatPosts' : 'docPosts';
-    if (c.kind === 'group') groups[c.index][field]++;
-    else if (c.kind === 'mobile') notes.mobilePosts[p.source]++;
+    if (c.kind === 'group') {
+      addTo(c, p.source === 'chat' ? 'chatPosts' : 'docPosts');
+      if (!movers.has(p.author)) addTo(c, p.source === 'chat' ? 'notMovedChatPosts' : 'notMovedDocPosts');
+    } else if (c.kind === 'mobile') notes.mobilePosts[p.source]++;
     else notes.unknownPosts[p.source]++;
   }
 

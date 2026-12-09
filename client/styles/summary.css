@@ -372,3 +372,16 @@
   font-size: var(--font-size-md);
 }
 .interval-snapshot__events-mark { color: var(--text-secondary); font-size: 0.8em; }
+
+/* 「仕切りを一度も動かさなかった人を除く」のチェックボックス（グラフの上） */
+.summary-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-sm, 8px);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.summary-toggle input { margin: 0; cursor: pointer; }

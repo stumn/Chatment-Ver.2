@@ -170,13 +170,18 @@ test('computeSummary：人数・投稿・注記と、日ごとの期間', () => 
   // 10%ごと：チャット100%(帯0)・半々ちょうど(帯4)・ドキュメント100%(帯9)。色分け用のグループ番号もつく
   assert.equal(all.fineBands.length, 10);
   assert.deepEqual(all.fineBands.map((b) => b.group).join(''), '0111223334');
-  // 誰も仕切りを動かしていないので、10%ごとの人数からは全員除かれる（除いた人は notMovedPeople）
-  assert.deepEqual(all.fineBands.map((b) => b.people), new Array(10).fill(0));
-  assert.deepEqual(all.fineBands.map((b, i) => (b.notMovedPeople ? i : -1)).filter((i) => i >= 0), [0, 4, 9]);
-  // 除いた人も足すと、5グループごとの人数と同じ
-  const sums = [0, 0, 0, 0, 0];
-  for (const b of all.fineBands) sums[b.group] += b.people + b.notMovedPeople;
-  assert.deepEqual(sums, all.groups.map((g) => g.people));
+  assert.deepEqual(all.fineBands.map((b, i) => (b.people ? i : -1)).filter((i) => i >= 0), [0, 4, 9]);
+  // 誰も仕切りを動かしていないので、全員が「動かさなかった人」。投稿も同じ
+  assert.deepEqual(all.fineBands.map((b) => b.notMovedPeople), all.fineBands.map((b) => b.people));
+  assert.deepEqual(all.groups.map((g) => [g.notMovedChatPosts, g.notMovedDocPosts]), [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1]]);
+  assert.equal(all.fineBands[0].chatPosts, 1);
+  assert.equal(all.fineBands[9].docPosts, 1);
+  // 5グループごとに足すと、グループの数と同じ
+  for (const f of ['people', 'notMovedPeople', 'chatPosts', 'docPosts', 'notMovedChatPosts', 'notMovedDocPosts']) {
+    const sums = [0, 0, 0, 0, 0];
+    for (const b of all.fineBands) sums[b.group] += b[f];
+    assert.deepEqual(sums, all.groups.map((g) => g[f]), f);
+  }
   assert.deepEqual(all.groups.map((g) => [g.chatPosts, g.docPosts]), [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1]]);
   assert.equal(all.notes.mobilePeople, 1);
   assert.equal(all.notes.unknownPeople, 1);
@@ -292,7 +297,7 @@ test('computeSummary：仕切りを一度も動かさなかった人を、グル
   assert.deepEqual(r.groups.map((g) => g.notMovedPeople), [0, 1, 1, 0, 0]);
   assert.equal(r.notes.notMovedPeople, 2);
   assert.equal(r.notes.mobilePeople, 1);
-  // 10%ごと：動かした mover（チャット90〜100%）だけを数え、still・jumped は除く
-  assert.deepEqual(r.fineBands.map((b) => b.people), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  // 10%ごと：mover はチャット90〜100%、jumped は70〜80%、still は50〜60%。動かさなかったのは後の2人
+  assert.deepEqual(r.fineBands.map((b) => b.people), [1, 0, 1, 0, 1, 0, 0, 0, 0, 0]);
   assert.deepEqual(r.fineBands.map((b) => b.notMovedPeople), [0, 0, 1, 0, 1, 0, 0, 0, 0, 0]);
 });

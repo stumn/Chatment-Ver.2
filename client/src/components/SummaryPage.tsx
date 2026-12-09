@@ -24,14 +24,54 @@ interface SummaryGroup {
   notMovedPeople: number;
   chatPosts: number;
   docPosts: number;
+  /** 一度も動かさなかった人の投稿 */
+  notMovedChatPosts?: number;
+  notMovedDocPosts?: number;
 }
 
-/** 10%ごとの人数（左端=チャット90〜100%）。group はその帯が入る5グループの番号（色分け用） */
+/** 10%ごとの数（左端=チャット90〜100%）。group はその帯が入る5グループの番号（色分け用） */
 interface SummaryFineBand {
   group: number;
   people: number;
   notMovedPeople: number;
+  chatPosts: number;
+  docPosts: number;
+  notMovedChatPosts: number;
+  notMovedDocPosts: number;
 }
+
+type Counts = Pick<SummaryFineBand, 'people' | 'notMovedPeople' | 'chatPosts' | 'docPosts'> &
+  Partial<Pick<SummaryFineBand, 'notMovedChatPosts' | 'notMovedDocPosts'>>;
+
+/** 表示する数（exclude のときは、一度も動かさなかった人の分を引く） */
+function shownCounts(c: Counts, exclude: boolean) {
+  if (!exclude) return { people: c.people, chat: c.chatPosts, doc: c.docPosts };
+  return {
+    people: c.people - c.notMovedPeople,
+    chat: c.chatPosts - (c.notMovedChatPosts ?? 0),
+    doc: c.docPosts - (c.notMovedDocPosts ?? 0),
+  };
+}
+
+/** 「仕切りを一度も動かさなかった人を除く」のチェックボックス（グラフの上に置く） */
+const ExcludeNotMovedToggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({ checked, onChange }) => (
+  <label className="summary-toggle">
+    <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    仕切りを一度も動かさなかった人を除く
+  </label>
+);
+
+/** 5グループの色の凡例（10%ごとのグラフ用） */
+const GroupLegend: React.FC = () => (
+  <ul className="bar-chart__legend">
+    {GROUP_NAMES.map((name, i) => (
+      <li key={name}>
+        <span className="bar-chart__swatch" style={{ background: GROUP_COLORS[i] }} aria-hidden="true" />
+        {name}
+      </li>
+    ))}
+  </ul>
+);
 
 interface SummaryData {
   title: string;
@@ -71,6 +111,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   const [loading, setLoading] = useState(true);
   const [timeline, setTimeline] = useState<TimelineData | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
+  // グラフごとに「仕切りを一度も動かさなかった人を除く」か（10%ごとのグラフは、最初から除く）
+  const [exclude, setExclude] = useState({ groupPeople: false, finePeople: true, groupPosts: false, finePosts: true });
+  const setExcludeOf = (key: keyof typeof exclude) => (v: boolean) => setExclude((prev) => ({ ...prev, [key]: v }));
   const [intervalSnapshots, setIntervalSnapshots] = useState<{ snapshots: SnapshotItem[]; intervalMs: number } | null>(null);
 
   // ルーム画面と同じテーマ（ライト／ダーク）を使う
@@ -161,6 +204,14 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     const hi = 100 - b * 10;
     return { key: `fine-${b}`, label: [`${hi - 10}〜`, `${hi}%`] };
   });
+  const groupPeople = (data?.groups ?? []).map((g) => shownCounts(g, exclude.groupPeople));
+  const finePeople = fineBands.map((b) => shownCounts(b, exclude.finePeople));
+  const groupPosts = (data?.groups ?? []).map((g) => shownCounts(g, exclude.groupPosts));
+  const finePosts = fineBands.map((b) => shownCounts(b, exclude.finePosts));
+  const notMovedPostTotal = (data?.groups ?? []).reduce(
+    (acc, g) => ({ chat: acc.chat + (g.notMovedChatPosts ?? 0), doc: acc.doc + (g.notMovedDocPosts ?? 0) }),
+    { chat: 0, doc: 0 }
+  );
   const n = data?.notes;
 
   return (
@@ -195,9 +246,10 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
             <section className="summary-card">
               <h2>参加者の画面の比率</h2>
               <p className="summary-card__sub">期間中に、いちばん長く使った画面の配分で分けた人数</p>
+              <ExcludeNotMovedToggle checked={exclude.groupPeople} onChange={setExcludeOf('groupPeople')} />
               <BarChart
                 categories={categories}
-                series={[{ key: 'people', name: '人数', values: data.groups.map((g) => g.people) }]}
+                series={[{ key: 'people', name: '人数', values: groupPeople.map((c) => c.people) }]}
                 categoryColors={data.groups.map((g) => GROUP_COLOR_BY_KEY[g.key])}
                 unit="人"
                 ariaLabel="参加者の画面の比率ごとの人数"
@@ -206,13 +258,13 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               <ul className="summary-notes">
                 <li>期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。</li>
                 <li>
-                  そのうち、期間中に自分で仕切りを一度も動かさなかった人：{n.notMovedPeople}人
+                  {exclude.groupPeople ? 'グラフから除いた、' : 'そのうち、'}期間中に自分で仕切りを一度も動かさなかった人：{n.notMovedPeople}人
                   {n.notMovedPeople > 0 && (
                     <>
                       （{data.groups.filter((g) => g.notMovedPeople > 0).map((g) => `${g.label.join('')} ${g.notMovedPeople}人`).join('、')}）
                     </>
                   )}
-                  。
+                  。ジャンプで自動的に動いただけの人も含みます。
                 </li>
                 <li>比率が分からない人：{n.unknownPeople}人（5グループには含めていません）</li>
                 <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
@@ -222,31 +274,22 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               {isAdmin && fineBands.length > 0 && (
                 <div className="summary-fine">
                   <h3>10%ごとの人数（管理者のみ）</h3>
-                  <p className="summary-card__sub">
-                    自分で仕切りを動かしたことがある人だけの人数。横軸はチャットの画面の割合（左ほどチャットが広い）。色は上の5グループです
-                  </p>
-                  <ul className="bar-chart__legend">
-                    {GROUP_NAMES.map((name, i) => (
-                      <li key={name}>
-                        <span className="bar-chart__swatch" style={{ background: GROUP_COLORS[i] }} aria-hidden="true" />
-                        {name}
-                      </li>
-                    ))}
-                  </ul>
+                  <p className="summary-card__sub">横軸はチャットの画面の割合（左ほどチャットが広い）。色は上の5グループです</p>
+                  <ExcludeNotMovedToggle checked={exclude.finePeople} onChange={setExcludeOf('finePeople')} />
+                  <GroupLegend />
                   <BarChart
                     categories={fineCategories}
-                    series={[{ key: 'people', name: '人数', values: fineBands.map((b) => b.people) }]}
+                    series={[{ key: 'people', name: '人数', values: finePeople.map((c) => c.people) }]}
                     categoryColors={fineBands.map((b) => GROUP_COLORS[b.group])}
                     unit="人"
-                    ariaLabel="チャットの画面の割合10%ごとの、仕切りを動かしたことがある人の人数"
+                    ariaLabel="チャットの画面の割合10%ごとの人数"
                     showTable
                     tableHeading="チャットの割合"
                   />
                   <ul className="summary-notes">
-                    <li>期間中に自分で仕切りを一度も動かさなかった人は含めていません（ジャンプで自動的に動いただけの人も含めていません）。</li>
-                    <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています。境目ちょうどは半々から遠いほうの帯です。</li>
+                    <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています。境目ちょうどは半々から遠いほうの帯です（ちょうど50%は「50〜60%」）。</li>
                     <li>
-                      含めていない人（一度も動かさなかった人）：
+                      {exclude.finePeople ? 'グラフから除いた、' : 'そのうち、'}自分で仕切りを一度も動かさなかった人：
                       {fineBands.some((b) => b.notMovedPeople > 0)
                         ? fineBands
                             .map((b, i) => (b.notMovedPeople > 0 ? `チャット${fineCategories[i].label.join('')} ${b.notMovedPeople}人` : ''))
@@ -263,11 +306,12 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
             <section className="summary-card">
               <h2>グループごとの投稿の出どころ</h2>
               <p className="summary-card__sub">投稿した人のグループごとに、チャットとドキュメントのどちらから書いたかを数えた件数</p>
+              <ExcludeNotMovedToggle checked={exclude.groupPosts} onChange={setExcludeOf('groupPosts')} />
               <BarChart
                 categories={categories}
                 series={[
-                  { key: 'chat', name: 'チャットから書いた投稿', color: 'var(--sum-series-chat)', values: data.groups.map((g) => g.chatPosts) },
-                  { key: 'doc', name: 'ドキュメントから書いた投稿', color: 'var(--sum-series-doc)', values: data.groups.map((g) => g.docPosts) },
+                  { key: 'chat', name: 'チャットから書いた投稿', color: 'var(--sum-series-chat)', values: groupPosts.map((c) => c.chat) },
+                  { key: 'doc', name: 'ドキュメントから書いた投稿', color: 'var(--sum-series-doc)', values: groupPosts.map((c) => c.doc) },
                 ]}
                 unit="件"
                 ariaLabel="グループごとの、チャットから書いた投稿とドキュメントから書いた投稿の件数"
@@ -275,9 +319,46 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               />
               <ul className="summary-notes">
                 <li>削除された投稿を含みます。</li>
+                <li>
+                  {exclude.groupPosts ? 'グラフから除いた、' : 'そのうち、'}仕切りを一度も動かさなかった人の投稿：チャット{notMovedPostTotal.chat}件、ドキュメント{notMovedPostTotal.doc}件
+                </li>
                 <li>比率が分からない人の投稿：チャット{n.unknownPosts.chat}件、ドキュメント{n.unknownPosts.doc}件（グラフには含めていません）</li>
                 <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>
               </ul>
+
+              {isAdmin && fineBands.length > 0 && (
+                <div className="summary-fine">
+                  <h3>10%ごとの投稿の出どころ（管理者のみ）</h3>
+                  <p className="summary-card__sub">投稿した人を10%ごとの帯（上の「10%ごとの人数」と同じ分け方）で分けた件数。横軸はチャットの画面の割合です</p>
+                  <ExcludeNotMovedToggle checked={exclude.finePosts} onChange={setExcludeOf('finePosts')} />
+                  <BarChart
+                    categories={fineCategories}
+                    series={[
+                      { key: 'chat', name: 'チャットから書いた投稿', color: 'var(--sum-series-chat)', values: finePosts.map((c) => c.chat) },
+                      { key: 'doc', name: 'ドキュメントから書いた投稿', color: 'var(--sum-series-doc)', values: finePosts.map((c) => c.doc) },
+                    ]}
+                    unit="件"
+                    ariaLabel="チャットの画面の割合10%ごとの、チャットから書いた投稿とドキュメントから書いた投稿の件数"
+                    showTable
+                    tableHeading="チャットの割合"
+                  />
+                  <ul className="summary-notes">
+                    <li>
+                      {exclude.finePosts ? 'グラフから除いた、' : 'そのうち、'}仕切りを一度も動かさなかった人の投稿：
+                      {fineBands.some((b) => b.notMovedChatPosts + b.notMovedDocPosts > 0)
+                        ? fineBands
+                            .map((b, i) =>
+                              b.notMovedChatPosts + b.notMovedDocPosts > 0
+                                ? `チャット${fineCategories[i].label.join('')} チャット${b.notMovedChatPosts}件・ドキュメント${b.notMovedDocPosts}件`
+                                : ''
+                            )
+                            .filter(Boolean)
+                            .join('、')
+                        : 'なし'}
+                    </li>
+                  </ul>
+                </div>
+              )}
             </section>
 
             {/* 時間の流れ（日を選んだときだけ） */}
