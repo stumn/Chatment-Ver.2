@@ -368,7 +368,8 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   // notMovedPeople：そのグループのうち、期間中に自分で仕切りを一度も動かさなかった人
   const groups = GROUPS.map((g) => ({ ...g, people: 0, notMovedPeople: 0, chatPosts: 0, docPosts: 0 }));
   // 10%ごとの人数（左端=チャット90〜100%）。group はその帯が入るグループの番号
-  // notMovedPeople：その帯のうち、期間中に自分で仕切りを一度も動かさなかった人
+  // people：期間中に自分で仕切りを動かしたことがある人だけ（一度も動かさなかった人は除く）
+  // notMovedPeople：除いた人（その帯にいたが、期間中に自分で仕切りを一度も動かさなかった人）
   const fineBands = Array.from({ length: FINE_BANDS }, (_, b) => ({ group: groupIndexOfFineBand(b), people: 0, notMovedPeople: 0 }));
   const notes = {
     totalPeople: people.size,
@@ -382,8 +383,9 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   for (const [name, c] of people) {
     if (c.kind === 'group') {
       groups[c.index].people++;
-      if (c.fineBand >= 0) fineBands[c.fineBand].people++;
-      if (!movers.has(name)) {
+      if (movers.has(name)) {
+        if (c.fineBand >= 0) fineBands[c.fineBand].people++;
+      } else {
         if (c.fineBand >= 0) fineBands[c.fineBand].notMovedPeople++;
         groups[c.index].notMovedPeople++;
         notes.notMovedPeople++;

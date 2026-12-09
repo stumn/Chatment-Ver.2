@@ -222,7 +222,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               {isAdmin && fineBands.length > 0 && (
                 <div className="summary-fine">
                   <h3>10%ごとの人数（管理者のみ）</h3>
-                  <p className="summary-card__sub">横軸はチャットの画面の割合（左ほどチャットが広い）。色は上の5グループです</p>
+                  <p className="summary-card__sub">
+                    自分で仕切りを動かしたことがある人だけの人数。横軸はチャットの画面の割合（左ほどチャットが広い）。色は上の5グループです
+                  </p>
                   <ul className="bar-chart__legend">
                     {GROUP_NAMES.map((name, i) => (
                       <li key={name}>
@@ -236,15 +238,15 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                     series={[{ key: 'people', name: '人数', values: fineBands.map((b) => b.people) }]}
                     categoryColors={fineBands.map((b) => GROUP_COLORS[b.group])}
                     unit="人"
-                    ariaLabel="チャットの画面の割合10%ごとの人数"
+                    ariaLabel="チャットの画面の割合10%ごとの、仕切りを動かしたことがある人の人数"
                     showTable
                     tableHeading="チャットの割合"
                   />
                   <ul className="summary-notes">
-                    <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています（5グループごとに足すと上のグラフと同じ人数です）。</li>
-                    <li>境目ちょうどは半々から遠いほうの帯に入れています。仕切りを動かしていない人（ちょうど半々）は「50〜60%」に入ります。</li>
+                    <li>期間中に自分で仕切りを一度も動かさなかった人は含めていません（ジャンプで自動的に動いただけの人も含めていません）。</li>
+                    <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています。境目ちょうどは半々から遠いほうの帯です。</li>
                     <li>
-                      そのうち、自分で仕切りを一度も動かさなかった人：
+                      含めていない人（一度も動かさなかった人）：
                       {fineBands.some((b) => b.notMovedPeople > 0)
                         ? fineBands
                             .map((b, i) => (b.notMovedPeople > 0 ? `チャット${fineCategories[i].label.join('')} ${b.notMovedPeople}人` : ''))
