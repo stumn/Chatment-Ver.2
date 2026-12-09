@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { GROUP_COLORS, GROUP_NAMES, fmtPeople, hhmm, timeTickIndexes, useContainerWidth, type TimelineData } from './common';
 
 /**
@@ -8,13 +8,35 @@ import { GROUP_COLORS, GROUP_NAMES, fmtPeople, hhmm, timeTickIndexes, useContain
  * - variant='snapshot'：一定間隔のスナップショット（平均ではなく、その瞬間の人数）として説明を出す
  */
 
-const MARGIN = { top: 8, right: 8, bottom: 26, left: 40 };
-const HEIGHT = 220;
+const BASE_MARGIN = { top: 8, right: 8, bottom: 26, left: 40 };
+/** 印（自動保存の時刻など）を描くときに、グラフの上に空ける高さ */
+const MARKER_SPACE = 16;
+const BASE_HEIGHT = 220;
 
-export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average' | 'snapshot' }> = ({ data, variant = 'average' }) => {
+/** グラフの上に付ける印（▼と点線）。at は時刻（ミリ秒） */
+export interface ChartMarker {
+  key: string;
+  at: number;
+  label: string;
+}
+
+export const ShareTrendChart: React.FC<{
+  data: TimelineData;
+  variant?: 'average' | 'snapshot';
+  markers?: ChartMarker[];
+}> = ({ data, variant = 'average', markers = [] }) => {
   const isSnapshot = variant === 'snapshot';
+  const MARGIN = markers.length > 0 ? { ...BASE_MARGIN, top: BASE_MARGIN.top + MARKER_SPACE } : BASE_MARGIN;
+  const HEIGHT = BASE_HEIGHT + (markers.length > 0 ? MARKER_SPACE : 0);
   const { ref, width } = useContainerWidth<HTMLDivElement>();
   const [hover, setHover] = useState<{ col: number; x: number; y: number } | null>(null);
+  // 説明の高さ（グラフの上下で切れないよう、位置を決めるのに使う）
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [tooltipH, setTooltipH] = useState(0);
+  useLayoutEffect(() => {
+    const h = tooltipRef.current?.offsetHeight ?? 0;
+    if (h !== tooltipH) setTooltipH(h);
+  }, [hover, tooltipH]);
 
   const bins = data.bins;
   const plotW = Math.max(100, width - MARGIN.left - MARGIN.right);
@@ -23,6 +45,15 @@ export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average'
   const gap = cellW > 6 ? 1 : 0; // 区切りどうしのすき間（狭いときはなし）
   const ticks = timeTickIndexes(bins.length, cellW);
   const yOf = (share: number) => MARGIN.top + share * plotH;
+  // 印は、いちばん近い区切りの棒の真ん中に付ける
+  const colOfTime = (t: number) =>
+    Math.min(bins.length - 1, Math.max(0, Math.round((t - (bins[0]?.start ?? 0)) / Math.max(1, data.binMs))));
+  const markersByCol = new Map<number, ChartMarker[]>();
+  for (const m of markers) {
+    if (bins.length === 0) break;
+    const col = colOfTime(m.at);
+    markersByCol.set(col, [...(markersByCol.get(col) || []), m]);
+  }
 
   return (
     <div className="share-trend">
@@ -85,6 +116,16 @@ export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average'
               {hhmm(bins[i].start)}
             </text>
           ))}
+          {/* 印（自動保存の時刻）：上に▼、グラフに点線 */}
+          {[...markersByCol.keys()].map((col) => {
+            const cx = MARGIN.left + (col + 0.5) * cellW;
+            return (
+              <g key={`m-${col}`} className="share-trend__marker" aria-hidden="true">
+                <line x1={cx} x2={cx} y1={MARGIN.top} y2={MARGIN.top + plotH} />
+                <path d={`M${cx - 5},${MARGIN.top - 12} L${cx + 5},${MARGIN.top - 12} L${cx},${MARGIN.top - 4} Z`} />
+              </g>
+            );
+          })}
         </svg>
 
         {hover && bins[hover.col] && (() => {
@@ -93,11 +134,12 @@ export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average'
           return (
             <div
               className="bar-chart__tooltip"
-              // 説明が長いので、カーソルの上下左右のうち広いほうに出す（端で切れないように）
+              ref={tooltipRef}
+              // 説明が長いので、横はカーソルの左右の広いほうに、縦はカーソルの高さを中心にグラフの中に収める
               style={{
                 left: hover.x > width / 2 ? hover.x - 12 : hover.x + 12,
-                top: hover.y > HEIGHT / 2 ? hover.y - 12 : hover.y + 12,
-                transform: `translate(${hover.x > width / 2 ? '-100%' : '0'}, ${hover.y > HEIGHT / 2 ? '-100%' : '0'})`,
+                top: Math.max(0, Math.min(hover.y - tooltipH / 2, HEIGHT - tooltipH)),
+                transform: `translate(${hover.x > width / 2 ? '-100%' : '0'}, 0)`,
               }}
               aria-hidden="true"
             >
@@ -117,6 +159,9 @@ export const ShareTrendChart: React.FC<{ data: TimelineData; variant?: 'average'
                   </div>
                 ))
               )}
+              {(markersByCol.get(hover.col) || []).map((m) => (
+                <div key={m.key} className="share-trend__tooltip-marker">▼ {m.label}</div>
+              ))}
               {!(isSnapshot && b.missing) && (
                 <div className="share-trend__tooltip-foot">
                   {isSnapshot

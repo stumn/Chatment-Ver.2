@@ -271,37 +271,6 @@
 .person-timeline__name { fill: var(--text-primary); font-size: 12px; }
 
 /* スナップショット */
-.snapshot-panel__save {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: var(--space-md);
-}
-.snapshot-panel__save input {
-  flex: 1 1 200px;
-  min-width: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--border-medium);
-  border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-}
-.snapshot-panel__save button {
-  padding: 6px 14px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent-primary);
-  color: #fff;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-.snapshot-panel__save button:disabled { opacity: 0.6; cursor: default; }
-.snapshot-panel__message { margin: 0 0 var(--space-md); font-size: var(--font-size-sm); }
-.snapshot-panel__message.is-ok { color: var(--text-primary); }
-.snapshot-panel__message.is-error { color: var(--color-danger); }
-
 .snapshot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-md); }
 .snapshot-item {
   border: 1px solid var(--border-subtle);
@@ -323,7 +292,9 @@
   border: 1px solid var(--border-medium);
   color: var(--text-secondary);
 }
-.snapshot-item__badge--auto { border-style: dashed; }
+.snapshot-item__badge--auto { border-color: var(--accent-primary); color: var(--accent-primary); font-weight: 600; }
+/* 自動保存（分布が大きく変わったとき）は、左の線で目立たせる */
+.snapshot-item--auto { border-left: 3px solid var(--accent-primary); }
 .snapshot-item__text { color: var(--text-secondary); flex: 1 1 auto; min-width: 0; }
 .snapshot-item__total { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .snapshot-item__bar {
@@ -365,3 +336,18 @@
   cursor: pointer;
 }
 .interval-snapshot__download:hover { background: var(--bg-secondary); }
+
+/* 自動保存の印（▼と点線） */
+.share-trend__marker { pointer-events: none; }
+.share-trend__marker line { stroke: var(--accent-primary); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.share-trend__marker path { fill: var(--accent-primary); }
+.share-trend__tooltip-marker { margin-top: 4px; color: var(--accent-primary); font-weight: 600; }
+.interval-snapshot__events { margin-top: var(--space-md); }
+.interval-snapshot__events-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-md);
+}
+.interval-snapshot__events-mark { color: var(--accent-primary); font-size: 0.8em; }

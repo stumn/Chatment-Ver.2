@@ -1,21 +1,27 @@
 import React, { useMemo } from 'react';
-import { ShareTrendChart } from './ShareTrendChart';
+import { ShareTrendChart, type ChartMarker } from './ShareTrendChart';
+import { SnapshotEventList } from './SnapshotPanel';
 import { GROUP_NAMES, NUM_BANDS, hhmm, type SnapshotItem, type TimelineBin, type TimelineData } from './common';
 
 /**
  * 一定間隔のスナップショット（既定は1分ごと）
  * - サーバーが区切りの時刻ごとに保存した「その瞬間の仕切りの分布」を、5グループの割合の推移として表示する
  * - 記録のない時刻（参加者がいない・サーバーが止まっていた）は空けておき、時間軸が詰まらないようにする
+ * - 自動保存（分布が大きく変わったとき）の時刻は、グラフに▼と点線で印を付け、下に一覧で目立たせる
  * - 管理者だけ：CSV でダウンロードできる（分析用。名前は含まない）
  */
 
 interface Props {
   snapshots: SnapshotItem[];
+  /** 自動・手動で保存したスナップショット（大きな変化の記録） */
+  events: SnapshotItem[];
   /** 保存の間隔（ミリ秒） */
   intervalMs: number;
   isAdmin: boolean;
   /** CSV のファイル名に使う日付（YYYY-MM-DD） */
   day: string;
+  /** 一定間隔の記録がないときの説明 */
+  emptyChartText?: string;
 }
 
 /** 記録を、間隔ごとの区切りに並べ直す（記録のない区切りは missing） */
@@ -80,11 +86,40 @@ function downloadCsv(snapshots: SnapshotItem[], day: string) {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, intervalMs, isAdmin, day }) => {
+export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, intervalMs, isAdmin, day, emptyChartText = 'この日の一定間隔のスナップショットはありません。' }) => {
   const timeline = useMemo(() => toTimeline(snapshots, intervalMs), [snapshots, intervalMs]);
 
+  // グラフの時間の範囲に入る記録だけに印を付ける（範囲の外は端に寄ってしまい、時刻を誤解させるため）
+  const markers: ChartMarker[] = useMemo(() => {
+    if (!timeline?.range) return [];
+    const { from, to } = timeline.range;
+    return events
+      .map((e) => ({ e, at: new Date(e.createdAt).getTime() }))
+      .filter(({ at }) => at >= from - intervalMs && at <= to)
+      .map(({ e, at }) => ({
+        key: e._id,
+        at,
+        label: e.source === 'auto' ? e.reason || '分布が大きく変わりました' : `手動保存${e.note ? `：${e.note}` : ''}`,
+      }));
+  }, [events, timeline, intervalMs]);
+
+  const eventList = (
+    <div className="interval-snapshot__events">
+      <h3 className="interval-snapshot__events-title">
+        <span className="interval-snapshot__events-mark" aria-hidden="true">▼</span>
+        分布が大きく変わった時刻（{events.length}件）
+      </h3>
+      <SnapshotEventList snapshots={events} emptyText="この期間に、分布が大きく変わった記録はありません。" />
+    </div>
+  );
+
   if (!timeline) {
-    return <p className="summary-empty">この日の一定間隔のスナップショットはありません。</p>;
+    return (
+      <>
+        <p className="summary-empty">{emptyChartText}</p>
+        {eventList}
+      </>
+    );
   }
 
   const minutes = intervalMs / 60000;
@@ -104,7 +139,8 @@ export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, intervalMs, 
           </button>
         )}
       </div>
-      <ShareTrendChart data={timeline} variant="snapshot" />
+      <ShareTrendChart data={timeline} variant="snapshot" markers={markers} />
+      {eventList}
     </div>
   );
 };
