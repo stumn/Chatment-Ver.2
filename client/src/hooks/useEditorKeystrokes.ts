@@ -550,7 +550,8 @@ export function useEditorKeystrokes({
 
     // Enter キーの処理（ブロックの分割 or 行追加）
     if (e.key === 'Enter' && !e.shiftKey) {
-      if ((e.nativeEvent as any).isComposing) {
+      // Mac の Safari は変換確定の Enter を、変換が終わった直後に keyCode 229 で送ってくる
+      if ((e.nativeEvent as any).isComposing || e.keyCode === 229) {
         return;
       }
       e.preventDefault();
