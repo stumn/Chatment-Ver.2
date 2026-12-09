@@ -135,6 +135,55 @@ test('サマリーの手動保存：管理者だけ。仕切りを使う人が�
   c.disconnect();
 });
 
+test('一定間隔のスナップショット：接続数・スマホの数つきで保存し、source=interval で読める', async () => {
+  const { startIntervalSnapshot } = require('../summary-snapshots');
+  const room = await createRoom();
+  const pc = await joined(room.docId);
+  const phone = await joined(room.docId, { device: 'mobile' });
+  pc.c.emit('ratioChange', 0.95);
+  await wait(50);
+
+  const runner = startIntervalSnapshot({
+    SummarySnapshot: srv.models.SummarySnapshot,
+    Room: srv.models.Room,
+    getLive: srv.realtime.getLiveDistribution,
+    getPresence: srv.realtime.getPresence,
+    listDocs: srv.realtime.listActiveDocIds,
+    intervalMs: 60 * 60 * 1000, // テスト中に勝手に動かないよう長くして、tick を直接呼ぶ
+  });
+  await runner.tick();
+  runner.stop();
+
+  const base = `/api/rooms/${room.docId}/summary/snapshots?admin=true`;
+  const interval = await (await api(`${base}&source=interval`)).json();
+  assert.equal(interval.snapshots.length, 1);
+  assert.equal(typeof interval.intervalMs, 'number');
+  const s = interval.snapshots[0];
+  assert.equal(s.source, 'interval');
+  assert.deepEqual(s.groups, [0, 0, 0, 0, 1]);
+  assert.equal(s.connected, 2);
+  assert.equal(s.mobile, 1);
+  // 省略したときは、手動・自動だけ（一定間隔の記録は混ぜない）
+  const normal = await (await api(base)).json();
+  assert.equal(normal.snapshots.filter((x) => x.source === 'interval').length, 0);
+
+  // 終了したルームでは保存しない
+  srv.models.Room.docs.find((r) => r.docId === room.docId).status = 'closed';
+  const runner2 = startIntervalSnapshot({
+    SummarySnapshot: srv.models.SummarySnapshot,
+    Room: srv.models.Room,
+    getLive: srv.realtime.getLiveDistribution,
+    getPresence: srv.realtime.getPresence,
+    listDocs: srv.realtime.listActiveDocIds,
+    intervalMs: 60 * 60 * 1000,
+  });
+  await runner2.tick();
+  runner2.stop();
+  assert.equal((await (await api(`${base}&source=interval`)).json()).snapshots.length, 1);
+  pc.c.disconnect();
+  phone.c.disconnect();
+});
+
 // ─── Socket.IO ───
 
 test('存在しないルーム・非公開ルームには入れない', async () => {
@@ -263,13 +312,17 @@ test('仕切りの位置：PC表示の人に配られ、スマホ表示の人に
   m.c.on('ratioChange', () => { mobileGot = true; });
   m.c.on('ratioDelta', () => { mobileGot = true; });
 
-  // 動いた人の分だけが、差分（ratioDelta）として届く
+  // 動いた人の分だけが、差分（ratioDelta）として、番号と1万分の1刻みの整数で届く。
+  // 動いた本人には、自分の番号（ratioKey）が届く
+  const myKey = once(a.c, 'ratioKey');
   const got = new Promise((resolve) => {
-    b.c.on('ratioDelta', (delta) => { if (a.c.id in delta.set) resolve(delta); });
+    b.c.on('ratioDelta', (delta) => { if (delta.s.length > 0) resolve(delta); });
   });
   a.c.emit('ratioChange', 0.3);
   const delta = await got;
-  assert.deepEqual(delta, { set: { [a.c.id]: 0.3 }, removed: [] });
+  const aKey = await myKey;
+  assert.equal(typeof aKey, 'number');
+  assert.deepEqual(delta, { s: [aKey, 3000] });
   m.c.emit('ratioChange', 0.9); // スマホからの位置は無視される
   await wait(100);
   assert.equal(mobileGot, false);
@@ -282,8 +335,9 @@ test('仕切りの位置：PC表示の人に配られ、スマホ表示の人に
 test('仕切りの位置：入室した人には全員分の一覧、スマホ表示に切り替えた人は「いなくなった」として届く', async () => {
   const room = await createRoom();
   const a = await joined(room.docId);
+  const aKeyP = once(a.c, 'ratioKey');
   a.c.emit('ratioChange', 0.4);
-  await wait(50);
+  const aKey = await aKeyP;
 
   // あとから入った人には、入室時に全員分の一覧が届く
   const c = client();
@@ -292,11 +346,11 @@ test('仕切りの位置：入室した人には全員分の一覧、スマホ�
   const full = once(c, 'ratioChange');
   c.emit('join-doc', { docId: room.docId });
   const list = await full;
-  assert.deepEqual(list.find((r) => r.id === a.c.id), { id: a.c.id, ratio: 0.4, docId: room.docId });
+  assert.deepEqual(list.find((r) => r.id === a.c.id), { id: a.c.id, k: aKey, ratio: 0.4, docId: room.docId });
 
   // a がスマホ表示に切り替えると、c には「いなくなった」が届く（配信の間引きを待つ）
   const removed = new Promise((resolve) => {
-    c.on('ratioDelta', (delta) => { if (delta.removed.includes(a.c.id)) resolve(); });
+    c.on('ratioDelta', (delta) => { if (delta.x?.includes(aKey)) resolve(); });
   });
   a.c.emit('client-device', 'mobile');
   await removed;

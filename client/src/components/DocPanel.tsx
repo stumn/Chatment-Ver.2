@@ -1,11 +1,15 @@
 import React, { useMemo, useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react';
 import { findDocScroller, startDragAutoScroll } from '../utils/scrollFollow';
 import { useFlipReorder } from '../hooks/useFlipReorder';
+import { useEditingLineAnchor } from '../hooks/useEditingLineAnchor';
 import type { StreamNodeWithIndex, AuthorInfo } from '../types';
 import type { LoroDoc } from 'loro-crdt';
 import { DocBlock } from './DocBlock';
 import { computeMovePlan } from '../loro/schema';
 import { blockDomId } from '../utils/blockDom';
+
+/** 紙の下の余白：最後までスクロールしても、この高さ分は最後の行が見えるように残す */
+const OVERSCROLL_KEEP_VISIBLE_PX = 120;
 
 interface DocPanelProps {
   nodes: StreamNodeWithIndex[];
@@ -102,7 +106,29 @@ export const DocPanel: React.FC<DocPanelProps> = ({
 
   // 並び替えで順番が変わったら、各行を元の位置から新しい位置へすべらせる（ちらつき防止＋動きを目で追える）
   const orderedIds = useMemo(() => nodes.map(n => n.id), [nodes]);
-  useFlipReorder(paperRef, orderedIds);
+  // 書いている行は、上に行が入っても消えても、画面上の同じ場所に保つ（ずれた分だけスクロールして打ち消す）。
+  // useFlipReorder より先に呼ぶ（同じ場所に保った行は、すべらせないようにするため）
+  const anchoredIdRef = useEditingLineAnchor(paperRef, dragIndex !== null);
+  useFlipReorder(paperRef, orderedIds, anchoredIdRef);
+
+  // 紙の下に余白を付け、最後の行を画面の上のほうまでスクロールできるようにする。
+  // 文書が短くて欄に収まっているとスクロールできず、上に行が入ったときに書いている行を同じ場所に保てないため。
+  // 余白は「欄の高さ − 少し」にして、最後までスクロールしても最後の数行は見えるようにする。
+  // 文書のデータには何も足さない（見た目だけ）
+  const overscrollRef = useRef<HTMLDivElement>(null);
+  const hasPaper = nodes.length > 0; // 文書が空のあいだは紙を出さない（下の return）
+  useEffect(() => {
+    const scroller = findDocScroller(paperRef.current);
+    const spacer = overscrollRef.current;
+    if (!scroller || !spacer) return;
+    const update = () => {
+      spacer.style.height = `${Math.max(0, scroller.clientHeight - OVERSCROLL_KEEP_VISIBLE_PX)}px`;
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [hasPaper]);
 
   // ドラッグ中だけ、画面の上下の端に近いほど速く自動スクロールする
   // （ブラウザ標準の自動スクロールは遅く、速さも変えられないため）
@@ -222,6 +248,7 @@ export const DocPanel: React.FC<DocPanelProps> = ({
               />
             </React.Fragment>
           ))}
+          <div ref={overscrollRef} className="doc-paper__overscroll" aria-hidden="true" />
         </div>
       </div>
     </div>

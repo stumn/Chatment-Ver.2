@@ -4,7 +4,7 @@ import { BarChart, type BarCategory } from './summary/BarChart';
 import { Heatmap } from './summary/Heatmap';
 import { ShareTrendChart } from './summary/ShareTrendChart';
 import { PersonTimeline } from './summary/PersonTimeline';
-import { SnapshotPanel } from './summary/SnapshotPanel';
+import { IntervalSnapshotPanel } from './summary/IntervalSnapshotPanel';
 import { GROUP_COLORS, GROUP_COLOR_BY_KEY, GROUP_NAMES, type SnapshotItem, type TimelineData } from './summary/common';
 import { setDocumentTitle } from '../utils/documentTitle';
 import { LOCAL_KEYS, localStore } from '../utils/storage';
@@ -71,6 +71,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   const [loading, setLoading] = useState(true);
   const [timeline, setTimeline] = useState<TimelineData | null>(null);
   const [snapshots, setSnapshots] = useState<SnapshotItem[]>([]);
+  const [intervalSnapshots, setIntervalSnapshots] = useState<{ snapshots: SnapshotItem[]; intervalMs: number } | null>(null);
 
   // ルーム画面と同じテーマ（ライト／ダーク）を使う
   useEffect(() => {
@@ -86,11 +87,12 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
       const params = new URLSearchParams({ day: p });
       if (isAdmin) params.set('admin', 'true');
       const base = `/api/rooms/${encodeURIComponent(docId)}/summary`;
-      // 集計・時間の流れ（日を選んだときだけ）・スナップショットを、同時に取りに行く
-      const [res, tlRes, snapRes] = await Promise.all([
+      // 集計・時間の流れ（日を選んだときだけ）・スナップショット・一定間隔のスナップショット（日を選んだときだけ）を、同時に取りに行く
+      const [res, tlRes, snapRes, intervalRes] = await Promise.all([
         fetch(`${base}?${params}`),
         p === 'all' ? Promise.resolve(null) : fetch(`${base}/timeline?${params}`),
         fetch(`${base}/snapshots?${params}`),
+        p === 'all' ? Promise.resolve(null) : fetch(`${base}/snapshots?${params}&source=interval`),
       ]);
       if (!res.ok) {
         const body = await res.json().catch(() => null);
@@ -102,6 +104,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
       setDays(json.days);
       setTimeline(tlRes && tlRes.ok ? ((await tlRes.json()) as TimelineData) : null);
       setSnapshots(snapRes.ok ? ((await snapRes.json()).snapshots as SnapshotItem[]) : []);
+      setIntervalSnapshots(intervalRes && intervalRes.ok
+        ? ((await intervalRes.json()) as { snapshots: SnapshotItem[]; intervalMs: number })
+        : null);
       setError(null);
     } catch (e: any) {
       setError(e.message || 'エラーが発生しました。');
@@ -135,25 +140,6 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   useEffect(() => {
     setDocumentTitle(data?.title ? `${data.title} サマリー` : 'サマリー');
   }, [data?.title]);
-
-  /** スナップショットを保存する（管理者だけ）。失敗したらエラーの文を返す */
-  const saveSnapshot = useCallback(async (note: string): Promise<string | null> => {
-    try {
-      const res = await fetch(`/api/rooms/${encodeURIComponent(docId)}/summary/snapshots?admin=true`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ note }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        return body?.error || '保存に失敗しました。';
-      }
-      await load(period);
-      return null;
-    } catch {
-      return '保存に失敗しました。';
-    }
-  }, [docId, load, period]);
 
   if (error) {
     return (
@@ -341,15 +327,29 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               </section>
             )}
 
-            {/* スナップショット */}
+            {/* スナップショット：一定間隔の分布と、分布が大きく変わった時刻（自動保存） */}
             <section className="summary-card">
               <h2>スナップショット</h2>
-              <p className="summary-card__sub">ある瞬間の、仕切りの位置の分布（5グループの人数）を保存したものです</p>
-              <SnapshotPanel snapshots={snapshots} isAdmin={isAdmin} onSave={saveSnapshot} />
+              <p className="summary-card__sub">
+                サーバーが保存した「その瞬間の仕切りの分布」です（参加者の画面に出ている丸と同じもの）。▼は自動で記録した時刻です（仕切りの分布が大きく変わった・投稿が多い・入室が多い）
+              </p>
+              <IntervalSnapshotPanel
+                snapshots={period === 'all' ? [] : intervalSnapshots?.snapshots ?? []}
+                events={snapshots}
+                intervalMs={intervalSnapshots?.intervalMs ?? 60000}
+                isAdmin={isAdmin}
+                day={period}
+                emptyChartText={period === 'all'
+                  ? '上の日付を選ぶと、一定間隔で保存した分布の推移を表示します。'
+                  : 'この日の一定間隔のスナップショットはありません。'}
+              />
               <ul className="summary-notes">
-                <li>手動：管理者が「今の分布を保存」を押した瞬間の分布です。</li>
-                <li>自動：分布が大きく変わり（変化量30%以上）、その状態が続いたときに自動で保存します。自動の保存どうしは3分以上空けます。</li>
-                <li>保存されるのは、その時点で仕切りを使っていたPC表示の人の数だけです（名前は保存しません）。</li>
+                <li>グラフ：決まった間隔（既定は1分ごと）で保存した分布です。棒にマウスを乗せると、その瞬間の人数と接続数（タブの数。スマホ・管理者を含む）が見られます。</li>
+                <li>▼仕切りの分布：3人以上いるときに10秒ごとに分布を確かめ、前回の基準から変化量30%以上の状態が2回続いたら記録します。この記録どうしは3分以上空けます。</li>
+                <li>▼投稿・入室：直近3分の件数が最低件数以上で、かつ直前30分の「3分あたりの平均」の2倍以上になったら記録します。最低件数はルームの想定参加者数から決めます（投稿は想定人数の15%、入室は10%。どちらも最低5。想定100人なら投稿15件・入室10人）。</li>
+                <li>入室は同じ名前を1人と数え、出ていってから10分以内に戻った人（つなぎ直し）は数えません。1つの山で1回だけ記録し、同じ種類どうしは3分以上空けます（サーバーを再起動すると、ふだんの量は0から数え直します）。</li>
+                <li>「5グループの割合の推移」は操作ログから作った区切りごとの平均、こちらはサーバーが保存したその瞬間の値です。</li>
+                <li>ルームが開いていて、だれかが接続しているときだけ保存します。接続が切れた人も、10秒間は丸に残ります（画面の丸と同じ）。名前は保存しません。</li>
               </ul>
             </section>
           </div>

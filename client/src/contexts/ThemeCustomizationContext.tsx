@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { LOCAL_KEYS } from '../utils/storage';
+import { emitUserAction } from '../loro/user-action';
 
 export type BackgroundStyle = 'solid' | 'gradient';
 export type BackgroundIntensity = 'normal' | 'soft';
@@ -67,19 +68,34 @@ export const ThemeCustomizationProvider: React.FC<{ children: React.ReactNode }>
     root.setAttribute('data-theme-reaction-icon', themeSettings.reactionIcon);
   }, [themeSettings]);
 
+  // 見た目の設定を変えたときは、変える前と後を操作ログに残す（同じ値を選び直したときは残さない）
   const updateSetting = useCallback(
     <K extends keyof ThemeCustomization>(key: K, value: ThemeCustomization[K]) => {
+      if (themeSettings[key] !== value) {
+        emitUserAction({
+          type: 'theme-custom-change',
+          before: { [key]: themeSettings[key] },
+          after: { [key]: value },
+          actionDetails: `見た目の設定を変更: ${key} ${String(themeSettings[key])} → ${String(value)}`,
+        });
+      }
       setThemeSettings(prev => ({
         ...prev,
         [key]: value,
       }));
     },
-    []
+    [themeSettings]
   );
 
   const resetToDefault = useCallback(() => {
+    emitUserAction({
+      type: 'theme-custom-reset',
+      before: { ...themeSettings },
+      after: { ...DEFAULT_THEME_SETTINGS },
+      actionDetails: '見た目の設定を元に戻しました',
+    });
     setThemeSettings(DEFAULT_THEME_SETTINGS);
-  }, []);
+  }, [themeSettings]);
 
   return (
     <ThemeCustomizationContext.Provider

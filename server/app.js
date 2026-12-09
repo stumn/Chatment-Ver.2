@@ -17,9 +17,10 @@ const DEFAULT_CLIENT_DIST = path.join(__dirname, '../client/dist');
  *   loggers: { saveSystemLog, saveUserActionLog }
  *   realtime: { setRoomStatus, getLiveDistribution } — Socket.IO 側の操作
  *   onManualSnapshot(docId, live) — サマリーの手動保存のあと
+ *   intervalSnapshotMs — 一定間隔のスナップショットの間隔（サマリー画面に伝えるだけ）
  *   clientDistPath — ビルド済みの画面のフォルダ（null なら配信しない）
  */
-function createApp({ models, docs, loggers, realtime, onManualSnapshot, clientDistPath = DEFAULT_CLIENT_DIST }) {
+function createApp({ models, docs, loggers, realtime, onManualSnapshot, intervalSnapshotMs, clientDistPath = DEFAULT_CLIENT_DIST }) {
   const app = express();
   app.use(cors());
   app.use(express.json());
@@ -36,6 +37,7 @@ function createApp({ models, docs, loggers, realtime, onManualSnapshot, clientDi
     models,
     getLiveDistribution: (docId) => realtime.getLiveDistribution(docId),
     onManualSnapshot,
+    intervalSnapshotMs,
   }));
 
   app.get('/api/health', (_req, res) => {
