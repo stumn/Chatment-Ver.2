@@ -310,41 +310,6 @@
   line-height: 22px !important;
 }
 
-.emoji-reaction-picker-quick {
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  padding: 8px 12px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-subtle);
-  gap: 8px;
-}
-
-.emoji-reaction-quick-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  font-size: 20px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: transform var(--transition-fast), background-color var(--transition-fast);
-}
-
-.emoji-reaction-quick-btn:hover {
-  transform: scale(1.18);
-  background: var(--bg-elevated);
-}
-
-.emoji-reaction-picker-body {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .emoji-picker-loading {
   width: 240px;
   height: 300px;

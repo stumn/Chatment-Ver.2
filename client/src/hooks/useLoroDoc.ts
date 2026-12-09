@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { LoroDoc } from 'loro-crdt';
-import { createDoc, getAllNodes } from '../loro/schema';
+import { createDoc } from '../loro/schema';
+import { NodeCache } from '../loro/node-cache';
 import { UndoHistory, resolveTargetInfo, type UndoRedoTargetInfo } from '../loro/undo-manager';
 import { loadSnapshot, createAutoSave } from '../loro/local-storage';
 import { LOCAL_KEYS, localStore } from '../utils/storage';
@@ -60,13 +61,22 @@ export function useLoroDoc(
     }
   }, []);
 
-  const refreshNodes = useCallback(() => {
-    if (!docRef.current) return;
-    const allNodes = getAllNodes(docRef.current);
-    nodesRef.current = allNodes;
-    setNodes(allNodes);
-    return allNodes;
+  const nodeCacheRef = useRef<NodeCache | null>(null);
+
+  /** 一覧を画面に渡す（前と同じ配列なら描き直さない） */
+  const publishNodes = useCallback((next: StreamNodeWithIndex[]) => {
+    if (next === nodesRef.current) return next;
+    nodesRef.current = next;
+    setNodes(next);
+    return next;
   }, []);
+
+  /** 全ブロックを読み直す（中身が同じブロックは前のオブジェクトを使い回す） */
+  const refreshNodes = useCallback(() => {
+    const cache = nodeCacheRef.current;
+    if (!cache) return;
+    return publishNodes(cache.rebuild());
+  }, [publishNodes]);
 
   // ブラウザ内への保存を予約する。サーバーへの送信は sync-client の
   // subscribeLocalUpdates が自分の変更ごとに差分を送るので、ここでは行わない。
@@ -80,6 +90,8 @@ export function useLoroDoc(
     // 1. Create LoroDoc
     const doc = createDoc();
     docRef.current = doc;
+    const nodeCache = new NodeCache(doc);
+    nodeCacheRef.current = nodeCache;
     setHasReceivedServerSnapshot(false);
 
     // 2. Load from LocalStorage
@@ -103,8 +115,9 @@ export function useLoroDoc(
     autoSaveRef.current = createAutoSave(docId, 500);
 
     // 5. Subscribe to changes
+    // 変わったブロックだけを読み直す（NodeCache）。自分の変更も、届いた変更も、ここを通る
     const unsubscribe = doc.subscribe((event) => {
-      const nextNodes = refreshNodes();
+      const nextNodes = publishNodes(nodeCache.applyEvents(event.events));
       updateUndoRedoStatus(nextNodes);
       // Auto-save and broadcast local edits (like typing, D&D, or Undo/Redo)
       // Do not save when the document is in a detached / historical state
@@ -116,9 +129,8 @@ export function useLoroDoc(
       doc,
       docId,
       isAdmin,
-      onRemoteUpdate: () => {
-        refreshNodes();
-      },
+      // 届いた変更は doc.subscribe（上）で一覧に反映される
+      onRemoteUpdate: () => {},
       onSnapshotReceived: () => setHasReceivedServerSnapshot(true),
       onConnectionChange: (state) => {
         setConnectionState(state);
@@ -144,10 +156,11 @@ export function useLoroDoc(
       unsubscribe();
       undoRef.current = null;
       docRef.current = null;
+      nodeCacheRef.current = null;
       setIsReady(false);
       setUserCount(0);
     };
-  }, [refreshNodes, docId, userName, isAdmin]);
+  }, [refreshNodes, publishNodes, docId, userName, isAdmin]);
 
   /** 取り消し・やり直しを実行し、対象のブロックの情報を返す（閲覧のみのときは何もしない） */
   const runHistory = useCallback((kind: 'undo' | 'redo') => {

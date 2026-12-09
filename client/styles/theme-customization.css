@@ -161,12 +161,6 @@
   line-height: 1.3;
 }
 
-.theme-custom-option__desc {
-  font-size: 10px;
-  color: var(--text-muted, #64748b);
-  margin-top: 1px;
-}
-
 /* セグメンテッドコントロール */
 .theme-custom-segmented {
   display: inline-flex;

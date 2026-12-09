@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect, type RefObject, type MutableRefObject } from 'react';
 import type { AuthorInfo, StreamNode } from '../types';
 import { LoroText, LoroMap, type LoroDoc } from 'loro-crdt';
-import { updateDocContent, insertDocNodeAfter, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
+import { updateDocContent, insertDocNodeAfter, ensureTrailingBlanksBelow, deleteDocNode, EMPTY_AUTHOR, captureEditBase, targetInfoOf, type EditBase } from '../loro/schema';
 import { requestEditBegin, notifyEditActive } from '../loro/sync-client';
 import { emitUserAction } from '../loro/user-action';
 import { showEditNotice } from '../utils/editNotice';
@@ -43,7 +43,6 @@ export function useEditorKeystrokes({
   currentAuthorInfo,
   defaultEmphasis,
   isFirstInDoc,
-  isLastInDoc,
   onAfterEdit,
   requestCautiousEditAsync,
   saveContentAndHeadingOnBlur,
@@ -334,14 +333,12 @@ export function useEditorKeystrokes({
     // 編集を続けていることを伝える（15秒に1回まで）。1分間操作がなければ編集中は解除される
     if (blockId) notifyEditActive(blockId);
 
-    if (!isLastInDoc) return;
+    // 末尾の空の行に書き始めたら、その下に空の行を補う（いつも決まった行数の余白を残す）
     const currentText = contentRef.current?.textContent || '';
-    if (currentText.length > 0) {
-      const nextEmphasis = defaultEmphasis === 'h1' ? 0 : (defaultEmphasis as number);
-      insertDocNodeAfter(doc, index, '', EMPTY_AUTHOR, nextEmphasis);
+    if (currentText.length > 0 && ensureTrailingBlanksBelow(doc, index)) {
       onAfterEdit();
     }
-  }, [doc, isLastInDoc, index, defaultEmphasis, onAfterEdit, contentRef, blockId]);
+  }, [doc, index, onAfterEdit, contentRef, blockId]);
 
   const handleKeyDown = useCallback(async (e: React.KeyboardEvent) => {
     if (blockId) notifyEditActive(blockId);

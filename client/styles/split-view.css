@@ -19,31 +19,6 @@
   isolation: isolate;
 }
 
-.split-view::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  width: 56px;
-  z-index: 0;
-  pointer-events: none;
-  background-image: linear-gradient(to bottom,
-      rgba(232, 121, 58, 0.95) 0%,
-      rgba(207, 120, 72, 0.9) 10%,
-      rgba(182, 118, 86, 0.86) 20%,
-      rgba(157, 117, 100, 0.82) 30%,
-      rgba(132, 115, 114, 0.78) 40%,
-      rgba(107, 114, 128, 0.74) 50%,
-      rgba(97, 117, 164, 0.7) 60%,
-      rgba(88, 121, 184, 0.66) 70%,
-      rgba(78, 124, 204, 0.62) 80%,
-      rgba(59, 130, 246, 0.58) 100%);
-  border-left: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.04);
-  opacity: 0.95;
-}
-
 .split-panel {
   overflow: hidden;
   position: relative;
@@ -137,8 +112,7 @@
 }
 
 /* 他者の丸 (帯ごと) */
-.telomere-band-cluster,
-.telomere-band-individual {
+.telomere-band-cluster {
   position: absolute;
   right: 0;
   transform: translateY(-50%);
@@ -150,21 +124,13 @@
   transition: transform 200ms ease;
 }
 
-.telomere-band-cluster:hover,
-.telomere-band-individual:hover {
+.telomere-band-cluster:hover {
   transform: translateY(-50%) scale(1.1);
 }
 
 /* 今動かしている人の丸：位置は毎コマ書き換えるので、帯の丸より手前に出す */
 .telomere-live {
   z-index: 110;
-}
-
-/* 1〜3人の横並び丸 (元の12pxサイズに復元) */
-.telomere-dots-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
 }
 
 .telomere-other-dot {
@@ -260,7 +226,6 @@
 /* prefers-reduced-motion アクセシビリティ対応 */
 @media (prefers-reduced-motion: reduce) {
   .telomere-band-cluster,
-  .telomere-band-individual,
   .telomere-other-dot,
   .telomere-cluster-dot,
   .telomere-my-pin,

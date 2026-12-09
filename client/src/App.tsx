@@ -58,6 +58,8 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   const [isMobileLayout, setIsMobileLayout] = useState(() => mobileMode || window.matchMedia('(max-width: 480px)').matches);
 
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  /** 初回に自動でガイドを開いた（まだ記録を送っていない） */
+  const guideAutoOpenedRef = useRef(false);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = usePersistentFlag(LOCAL_KEYS.sidebarCollapsed, false);
   const [isCautiousMode, setIsCautiousMode] = usePersistentFlag(LOCAL_KEYS.cautiousMode, true);
@@ -117,10 +119,49 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
   }, [theme]);
 
   // チャット入力欄のチェックボックスで切り替える（Ctrl+Enter で送信）
-  const [useCtrlEnter, handleToggleCtrlEnter] = usePersistentFlag(LOCAL_KEYS.useCtrlEnter, false);
+  const [useCtrlEnter, setUseCtrlEnter] = usePersistentFlag(LOCAL_KEYS.useCtrlEnter, false);
+  const handleToggleCtrlEnter = useCallback((next: boolean) => {
+    if (next !== useCtrlEnter) {
+      emitUserAction({
+        type: 'ctrl-enter-toggle',
+        before: { enabled: useCtrlEnter },
+        after: { enabled: next },
+        actionDetails: next ? 'Ctrl+Enterで送信にしました' : 'Enterで送信にしました',
+      });
+    }
+    setUseCtrlEnter(next);
+  }, [useCtrlEnter, setUseCtrlEnter]);
 
-  const toggleSidebar = useCallback(() => setIsSidebarCollapsed(prev => !prev), [setIsSidebarCollapsed]);
-  const openSidebar = useCallback(() => setIsSidebarCollapsed(false), [setIsSidebarCollapsed]);
+  /** 目次（サイドバー）の開閉。via：どこから操作したか（開閉ボタン／閉じた目次の上部） */
+  const setSidebarCollapsedWithLog = useCallback((next: boolean, via: 'toggle-button' | 'brand') => {
+    if (next === isSidebarCollapsed) return;
+    emitUserAction({
+      type: 'sidebar-toggle',
+      before: { collapsed: isSidebarCollapsed },
+      after: { collapsed: next, via },
+      actionDetails: next ? '目次を閉じました' : '目次を開きました',
+    });
+    setIsSidebarCollapsed(next);
+  }, [isSidebarCollapsed, setIsSidebarCollapsed]);
+  const toggleSidebar = useCallback(() => setSidebarCollapsedWithLog(!isSidebarCollapsed, 'toggle-button'), [isSidebarCollapsed, setSidebarCollapsedWithLog]);
+  const openSidebar = useCallback(() => setSidebarCollapsedWithLog(false, 'brand'), [setSidebarCollapsedWithLog]);
+
+  // ─── 持ち出す（ダイアログを開いた・閉じた。閉じたときに、コピーかダウンロードをしたかも残す） ───
+  const exportedInDialogRef = useRef(false);
+  const openExport = useCallback(() => {
+    exportedInDialogRef.current = false;
+    emitUserAction({ type: 'export-open', actionDetails: '持ち出すを開きました' });
+    setIsExportOpen(true);
+  }, []);
+  const closeExport = useCallback(() => {
+    const exported = exportedInDialogRef.current;
+    emitUserAction({
+      type: 'export-close',
+      after: { exported },
+      actionDetails: exported ? '持ち出すを閉じました（コピーかダウンロードをした）' : '持ち出すを閉じました（何もせず）',
+    });
+    setIsExportOpen(false);
+  }, []);
   const chatPanelRef = useRef<HTMLDivElement>(null);
 
   const {
@@ -142,6 +183,14 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     hasSyncProblem,
   } = useLoroDoc(realName, docId, isAdmin, initialRoomStatus);
   const [isLogoutOpen, setIsLogoutOpen] = useState(false);
+  const openLogout = useCallback(() => {
+    emitUserAction({ type: 'logout-open', actionDetails: 'ログアウトの確認を開きました' });
+    setIsLogoutOpen(true);
+  }, []);
+  const cancelLogout = useCallback(() => {
+    emitUserAction({ type: 'logout-cancel', actionDetails: 'ログアウトをやめました' });
+    setIsLogoutOpen(false);
+  }, []);
 
   /** ログアウト：このタブのログイン状態を消してログイン画面に戻る */
   const handleLogout = useCallback((forgetOnDevice: boolean) => {
@@ -165,11 +214,18 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
     if (currentAuthorInfo && isReady) {
       const seen = localStore.get(LOCAL_KEYS.guideSeen);
       if (!seen) {
+        guideAutoOpenedRef.current = true;
         setIsGuideOpen(true);
         localStore.set(LOCAL_KEYS.guideSeen, 'true');
       }
     }
   }, [currentAuthorInfo, isReady]);
+  // 初回の自動表示の記録は、入室が済んでから送る（入室前に送った記録はサーバーが受け取らないため）
+  React.useEffect(() => {
+    if (!guideAutoOpenedRef.current || !hasReceivedServerSnapshot) return;
+    guideAutoOpenedRef.current = false;
+    emitUserAction({ type: 'guide-open', after: { trigger: 'first-visit' }, actionDetails: 'ガイドを表示（初回の自動表示）' });
+  }, [hasReceivedServerSnapshot, isGuideOpen]);
 
   // 目次・行の丸・チャットなど、描画を絞った部品から呼ばれるので、いつも同じ関数を渡しつつ
   // 呼ばれたときは最新の仕切りの位置・行の並びを使う。
@@ -495,7 +551,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
 
               <button
                 className="guide-toggle-btn"
-                onClick={() => { emitUserAction({ type: 'guide-open', actionDetails: 'ガイドを表示' }); setIsGuideOpen(true); }}
+                onClick={() => { emitUserAction({ type: 'guide-open', after: { trigger: 'button' }, actionDetails: 'ガイドを表示' }); setIsGuideOpen(true); }}
                 title="体験ガイドを表示"
               >
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -515,7 +571,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
               )}
               <button
                 className="guide-toggle-btn"
-                onClick={() => setIsExportOpen(true)}
+                onClick={openExport}
                 disabled={!hasReceivedServerSnapshot}
                 title={hasReceivedServerSnapshot ? '文章を持ち出す' : '同期中です'}
               >
@@ -563,7 +619,9 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                   const url = new URL(window.location.href);
                   url.searchParams.set('mobile', 'true');
                   url.hash = docId;
-                  window.location.href = url.toString();
+                  emitUserAction({ type: 'mobile-version-open', actionDetails: 'スマホ版に切り替えました' });
+                  // ページを移る前に、記録をサーバーへ送り終えるよう少し待つ
+                  window.setTimeout(() => { window.location.href = url.toString(); }, 150);
                 }}
                 title="スマホ版を開く"
               >
@@ -574,7 +632,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
               <>
                 <button
                   className="mobile-header-action"
-                  onClick={() => { emitUserAction({ type: 'guide-open', actionDetails: 'ガイドを表示' }); setIsGuideOpen(true); }}
+                  onClick={() => { emitUserAction({ type: 'guide-open', after: { trigger: 'button' }, actionDetails: 'ガイドを表示' }); setIsGuideOpen(true); }}
                   title="体験ガイドを表示"
                   aria-label="体験ガイドを表示"
                 >
@@ -598,7 +656,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 )}
                 <button
                   className="mobile-header-action"
-                  onClick={() => setIsExportOpen(true)}
+                  onClick={openExport}
                   disabled={!hasReceivedServerSnapshot}
                   title={hasReceivedServerSnapshot ? '文章を持ち出す' : '同期中です'}
                   aria-label={hasReceivedServerSnapshot ? '文章を持ち出す' : '同期中です'}
@@ -650,8 +708,9 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 roomTitle={roomTitle}
                 roomUrl={`${window.location.origin}/#${docId}`}
                 isAdmin={isAdmin}
-                onClose={() => setIsExportOpen(false)}
+                onClose={closeExport}
                 onLog={({ type, order, format, settings, lines }) => {
+                  exportedInDialogRef.current = true;
                   const logSettings = order === 'both' ? settings.doc : settings[order];
                   emitUserAction({
                     type: `export-${type}`,
@@ -665,7 +724,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
             </span>
             <button
               className="guide-toggle-btn logout-btn"
-              onClick={() => setIsLogoutOpen(true)}
+              onClick={openLogout}
               title="ログアウト"
               aria-label="ログアウト"
             >
@@ -699,7 +758,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
         <LogoutDialog
           userName={realName || currentAuthorInfo?.displayName || ''}
           onConfirm={handleLogout}
-          onCancel={() => setIsLogoutOpen(false)}
+          onCancel={cancelLogout}
         />
       )}
 

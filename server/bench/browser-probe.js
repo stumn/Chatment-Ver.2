@@ -55,8 +55,19 @@ async function openBrowser({ url, docId }) {
   return { browser, page, errors };
 }
 
-/** durationMs のあいだ、チャットと文書に交互に入力し続ける（1秒に約4文字） */
-async function typeFor(page, durationMs) {
+/**
+ * durationMs のあいだ、チャットと文書に交互に入力し続ける（1秒に約4文字）。
+ * cpuProfilePath を渡すと、そのあいだのブラウザの CPU プロファイルを保存する
+ * （Chrome の DevTools の Performance タブなどで開ける。どの関数が重いかを調べるとき）。
+ */
+async function typeFor(page, durationMs, { cpuProfilePath = null } = {}) {
+  let cdp = null;
+  if (cpuProfilePath) {
+    cdp = await page.context().newCDPSession(page);
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+    await cdp.send('Profiler.start');
+  }
   await page.evaluate(() => {
     const perf = window.__perf;
     perf.keyLatency = []; perf.longTasks = []; perf.frames = 0; perf.stalls = 0;
@@ -85,6 +96,11 @@ async function typeFor(page, durationMs) {
     }
     round++;
     await wait(500);
+  }
+  if (cdp) {
+    const { profile } = await cdp.send('Profiler.stop');
+    require('fs').writeFileSync(cpuProfilePath, JSON.stringify(profile));
+    await cdp.detach();
   }
   const raw = await page.evaluate(() => {
     const perf = window.__perf;

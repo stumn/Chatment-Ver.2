@@ -97,6 +97,8 @@ const userActionLogSchema = new mongoose.Schema({
   targetAuthor: { type: String },
   targetSource: { type: String },
 });
+// 連携API（/api/integration/reactions）が10秒ごとに「ルーム・種類で絞って新しい順」に読むため
+userActionLogSchema.index({ docId: 1, type: 1, timestamp: -1 });
 const UserActionLog = mongoose.model('UserActionLog', userActionLogSchema);
 
 // サマリーのスナップショット：ある瞬間の仕切りの分布（人数だけ。名前は持たない）
@@ -104,14 +106,26 @@ const summarySnapshotSchema = new mongoose.Schema({
   docId: { type: String, required: true, index: true },
   roomId: { type: String },
   createdAt: { type: Date, default: Date.now, index: true },
-  source: { type: String, enum: ['manual', 'auto'], required: true },
+  // manual：管理者が保存、auto：分布が大きく変わったとき、interval：一定間隔（既定は1分ごと）
+  source: { type: String, enum: ['manual', 'auto', 'interval'], required: true },
   note: { type: String, default: '' },          // 手動のときのメモ
   reason: { type: String, default: '' },        // 自動のときの理由
   bands: [{ type: Number }],                    // 帯ごとの人数（上端=チャット100%）。2026-12 以降は20帯、それより前の記録は16帯
   groups: [{ type: Number }],                   // 5グループごとの人数
   total: { type: Number, default: 0 },
   change: { type: Number, default: null },      // 自動のとき：前の分布からの変化量（0〜1）
+  // ─── 2026-12 に追加（それより前の記録には無い） ───
+  // その瞬間にルームへ接続していた数（タブの数。PC・スマホ・管理者を含む）と、そのうちスマホ表示の数
+  connected: { type: Number, default: null },
+  mobile: { type: Number, default: null },
+  // 自動のとき：何で保存したか（ratio：分布が大きく変わった、posts：投稿が多い、logins：入室が多い）
+  // 2026-12 より前の自動の記録には無い（すべて ratio）
+  trigger: { type: String, enum: ['ratio', 'posts', 'logins'] },
+  // posts / logins のとき：{ count: 直近の件数, baseline: ふだんの窓あたりの平均, threshold: しきい値 }
+  metrics: { type: mongoose.Schema.Types.Mixed },
 });
+// サマリー画面が「ルーム・種類で絞って時刻順」に読むため
+summarySnapshotSchema.index({ docId: 1, source: 1, createdAt: 1 });
 const SummarySnapshot = mongoose.model('SummarySnapshot', summarySnapshotSchema);
 
 

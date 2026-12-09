@@ -9,33 +9,6 @@
   background: transparent;
 }
 
-.doc-panel__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-sm) var(--space-lg);
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-}
-
-.doc-panel__label {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: 0.02em;
-}
-
-.doc-panel__count {
-  font-size: var(--font-size-xs);
-  color: var(--text-muted);
-  padding: 2px var(--space-sm);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-full);
-}
-
 .doc-panel__content {
   flex: 1;
   overflow-y: auto;
@@ -63,29 +36,6 @@
   flex-direction: column;
   align-items: stretch;
   gap: 0;
-}
-
-.doc-panel__empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-md);
-  padding: var(--space-xl);
-}
-
-.doc-panel__empty-icon {
-  font-size: 2.5rem;
-  opacity: 0.3;
-}
-
-.doc-panel__empty-text {
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-  text-align: center;
-  max-width: 280px;
-  line-height: 1.6;
 }
 
 /* ─── Document Block ─── */
@@ -255,55 +205,6 @@
   border: 1px solid var(--border-subtle);
 }
 
-.doc-block__context-menu {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-full);
-  box-shadow: var(--shadow-sm);
-  padding: 4px;
-  z-index: 50;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
-  min-width: unset;
-  animation: fadeSlideIn 0.15s ease;
-}
-
-.context-menu__header {
-  display: none;
-}
-
-.context-menu__item {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid transparent;
-  background: transparent;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.context-menu__item:hover {
-  background: var(--bg-secondary);
-  border-color: var(--border-medium);
-}
-
-.color-dot {
-  display: none;
-}
-
-.context-menu__divider {
-  width: 1px;
-  height: 16px;
-  background: var(--border-subtle);
-  margin: 0 4px;
-}
-
 /* ドラッグ中の挿入位置の線。行の上（before）か下（after）に、実際に入る場所を示す。
    以前は落とす先の行全体を暗い紫で塗っていたが、上下どちらに入るか分からず、
    明るいテーマでは文字も読みにくかった */
@@ -350,42 +251,10 @@
   border-style: dashed;
 }
 
-.doc-block__drag-handle {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  width: 20px;
-  flex-shrink: 0;
-  cursor: grab;
-  color: var(--text-muted);
-  font-size: var(--font-size-sm);
-  opacity: 0;
-  transition: opacity var(--transition-fast);
-  user-select: none;
-  letter-spacing: 2px;
-  padding-top: 4px;
-}
-
-.doc-block:hover .doc-block__drag-handle {
-  opacity: 0.6;
-}
-
-.doc-block__drag-handle:active {
-  cursor: grabbing;
-  opacity: 1;
-}
-
 .doc-block__body {
   flex: 1;
   min-width: 0;
   position: relative;
-}
-
-.doc-block__meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-xs);
 }
 
 .doc-block__author {
@@ -397,18 +266,6 @@
 .doc-block__time {
   font-size: var(--font-size-xs);
   color: var(--text-muted);
-}
-
-.doc-block__badge {
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 1px 6px;
-  border-radius: var(--radius-full);
-  background: hsla(170, 62%, 52%, 0.15);
-  color: var(--accent-secondary);
-  border: 1px solid hsla(170, 62%, 52%, 0.2);
 }
 
 .doc-block__content {
@@ -532,18 +389,6 @@
   color: inherit;
   cursor: pointer;
   text-align: left;
-}
-
-.outline-sidebar__brand-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  color: var(--accent-primary);
-  flex-shrink: 0;
-  margin-top: 2px;
 }
 
 .outline-sidebar__brand-text {
@@ -844,260 +689,6 @@
 }
 
 
-
-.outline-sidebar__minimap-dot {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--text-muted);
-  opacity: 0.4;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  transition: transform var(--transition-fast), background-color var(--transition-fast), opacity var(--transition-fast);
-  outline: none;
-}
-
-.outline-sidebar__minimap-dot:hover {
-  transform: translateX(-50%) scale(1.4);
-  background-color: var(--accent-primary);
-  opacity: 1;
-}
-
-.outline-sidebar__minimap-dot.is-indent-0 {
-  width: 6px;
-  height: 6px;
-  opacity: 0.6;
-}
-
-.outline-sidebar__minimap-dot.is-indent-0.is-doc {
-  background-color: var(--bg-elevated);
-  border: 1.5px solid var(--split-doc);
-}
-
-.outline-sidebar__minimap-dot.is-indent-0.is-chat {
-  background-color: var(--split-chat);
-  border: none;
-}
-
-.outline-sidebar__minimap-dot.has-reactions {
-  width: 7px;
-  height: 7px;
-  border: none;
-  opacity: 0.85;
-}
-
-.outline-sidebar__minimap-dot.has-reactions.is-positive {
-  background-color: var(--reaction-pos);
-  opacity: var(--reaction-opacity, 0.85);
-  box-shadow: 0 0 4px var(--reaction-pos);
-  border: 1px solid var(--reaction-pos);
-}
-
-.outline-sidebar__minimap-dot.has-reactions.is-negative {
-  background-color: var(--reaction-neg);
-  opacity: var(--reaction-opacity, 0.85);
-  box-shadow: 0 0 4px var(--reaction-neg);
-  border: 1px solid var(--reaction-neg);
-}
-
-.outline-sidebar__minimap-dot.is-h1 {
-  width: 8px;
-  height: 8px;
-  background-color: var(--text-primary);
-  border: none;
-  opacity: 0.9;
-  box-shadow: none;
-}
-
-.outline-sidebar__minimap-h1-btn {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  font-size: 11px;
-  font-weight: bold;
-  color: var(--text-primary);
-  opacity: 0.7;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  outline: none;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-  width: auto;
-  height: auto;
-  line-height: 1;
-}
-
-.outline-sidebar__minimap-h1-btn:hover {
-  opacity: 1;
-  transform: translateX(-50%) scale(1.3);
-}
-
-/* ツールチップポップアップ */
-.outline-sidebar__tooltip {
-  position: absolute;
-  left: 32px;
-  top: 50%;
-  transform: translateY(-50%) scale(0.95);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-medium);
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  box-shadow: var(--shadow-md);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-  z-index: 100;
-  font-family: var(--font-family);
-}
-
-.outline-sidebar__tooltip::before {
-  content: '';
-  position: absolute;
-  right: 100%;
-  top: 50%;
-  transform: translateY(-50%);
-  border-width: 5px;
-  border-style: solid;
-  border-color: transparent var(--border-medium) transparent transparent;
-}
-
-.outline-sidebar__tooltip::after {
-  content: '';
-  position: absolute;
-  right: 100%;
-  top: 50%;
-  transform: translateY(-50%);
-  margin-right: -1px;
-  border-width: 5px;
-  border-style: solid;
-  border-color: transparent var(--bg-elevated) transparent transparent;
-}
-
-.outline-sidebar__minimap-dot:hover .outline-sidebar__tooltip,
-.outline-sidebar__minimap-h1-btn:hover .outline-sidebar__tooltip {
-  opacity: 1;
-  transform: translateY(-50%) scale(1);
-}
-
-/* ─── Floating Table-of-Contents Dropdown ─── */
-.doc-outline-dropdown-container {
-  position: absolute;
-  top: 12px;
-  right: 24px;
-  z-index: 99;
-}
-
-.doc-outline-dropdown-btn {
-  background: var(--bg-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--border-subtle);
-  padding: 6px 14px;
-  border-radius: var(--radius-full);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  box-shadow: var(--shadow-sm);
-  transition: all var(--transition-fast);
-  font-family: var(--font-family);
-  outline: none;
-  user-select: none;
-}
-
-.doc-outline-dropdown-btn:hover {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  border-color: var(--border-medium);
-  transform: translateY(-0.5px);
-  box-shadow: var(--shadow-md);
-}
-
-.doc-outline-dropdown-arrow {
-  font-size: 10px;
-  color: var(--text-muted);
-  transition: transform var(--transition-fast);
-}
-
-.doc-outline-dropdown-btn[aria-expanded="true"] .doc-outline-dropdown-arrow {
-  transform: rotate(180deg);
-}
-
-.doc-outline-dropdown-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  width: 250px;
-  max-height: 280px;
-  overflow-y: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-medium);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  z-index: 100;
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  animation: modalAppear 0.15s var(--transition-fast);
-}
-
-.doc-outline-dropdown-item {
-  background: transparent;
-  border: none;
-  text-align: left;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  width: 100%;
-  font-family: var(--font-family);
-  outline: none;
-}
-
-.doc-outline-dropdown-item:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-}
-
-.doc-outline-dropdown-item.is-h1 {
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.doc-outline-dropdown-item.is-bold {
-  padding-left: 24px;
-  font-size: 12px;
-}
-
-.doc-outline-dropdown-item.is-empty {
-  color: var(--text-muted);
-  text-align: center;
-  padding: 12px;
-  cursor: default;
-  background: transparent !important;
-}
-
 /* ─── Cautious Mode Tooltip (ヘッダーのトグルスイッチ下) ─── */
 .cautious-mode-tooltip {
   position: absolute;
@@ -1304,10 +895,6 @@
 .action-toolbar__btn:disabled {
   opacity: 0.25;
   cursor: not-allowed;
-}
-
-.action-toolbar__btn--bold {
-  font-weight: 800;
 }
 
 /* 画面幅が狭いモバイル環境でのアクションバーの見栄え調整 */

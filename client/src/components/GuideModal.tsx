@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { emitUserAction } from '../loro/user-action';
 
 interface GuideModalProps {
   isOpen: boolean;
@@ -386,15 +387,32 @@ export const GuideModal: React.FC<GuideModalProps> = ({ isOpen, onClose, isMobil
   const lastIndex = steps.length - 1;
   const [index, setIndex] = useState(0);
   const touchStartX = useRef<number | null>(null);
+  /** 開いてから見たいちばん先のページ（閉じたときのログに残す） */
+  const maxSeenRef = useRef(0);
 
   // 開き直したときは、いつも1枚目から
   useEffect(() => {
-    if (isOpen) setIndex(0);
+    if (isOpen) {
+      setIndex(0);
+      maxSeenRef.current = 0;
+    }
   }, [isOpen]);
 
   const go = useCallback((n: number) => {
-    setIndex(Math.max(0, Math.min(lastIndex, n)));
+    const next = Math.max(0, Math.min(lastIndex, n));
+    maxSeenRef.current = Math.max(maxSeenRef.current, next);
+    setIndex(next);
   }, [lastIndex]);
+
+  /** 閉じる。via：スキップ／はじめる（最後のページ）／Esc／外側のクリック */
+  const close = useCallback((via: 'skip' | 'start' | 'escape' | 'overlay') => {
+    emitUserAction({
+      type: 'guide-close',
+      after: { via, page: index + 1, maxPage: maxSeenRef.current + 1, total: steps.length },
+      actionDetails: `ガイドを閉じました（${via}、${index + 1}/${steps.length}ページ目）`,
+    });
+    onClose();
+  }, [index, steps.length, onClose]);
 
   // キーボード：← → で移動、Esc で閉じる
   useEffect(() => {
@@ -402,11 +420,11 @@ export const GuideModal: React.FC<GuideModalProps> = ({ isOpen, onClose, isMobil
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') go(index + 1);
       else if (e.key === 'ArrowLeft') go(index - 1);
-      else if (e.key === 'Escape') onClose();
+      else if (e.key === 'Escape') close('escape');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, index, go, onClose]);
+  }, [isOpen, index, go, close]);
 
   if (!isOpen) return null;
 
@@ -427,7 +445,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({ isOpen, onClose, isMobil
   };
 
   return (
-    <div className="guide-overlay" onClick={onClose}>
+    <div className="guide-overlay" onClick={() => close('overlay')}>
       <div
         className={`guide-modal${isMobile ? ' guide-modal--mobile' : ''}`}
         role="dialog"
@@ -441,7 +459,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({ isOpen, onClose, isMobil
           <div className="guide-topbar__progress">
             Chatmentの使い方　{index + 1} / {steps.length}
           </div>
-          <button className="guide-skip-btn" onClick={onClose}>スキップ</button>
+          <button className="guide-skip-btn" onClick={() => close('skip')}>スキップ</button>
         </div>
 
         {/* key を変えると、カードが切り替わるたびにフェードの動きが入る */}
@@ -470,7 +488,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({ isOpen, onClose, isMobil
             ))}
           </div>
           {isLast ? (
-            <button className="guide-nav__next guide-nav__next--start" onClick={onClose}>はじめる</button>
+            <button className="guide-nav__next guide-nav__next--start" onClick={() => close('start')}>はじめる</button>
           ) : (
             <button className="guide-nav__next" onClick={() => go(index + 1)}>次へ →</button>
           )}

@@ -3,6 +3,7 @@ const { guardHandler } = require('./lib/socket-guard');
 const { RatioTracker } = require('./lib/ratio-tracker');
 const { EditLockRegistry, isValidBlockId } = require('./lib/edit-locks');
 const { createRatioStateLogger } = require('./lib/ratio-state-log');
+const { createPostCounter } = require('./lib/activity');
 
 /**
  * 仕切りの位置の配信は、この間隔に1回まで（毎秒20回）。
@@ -30,14 +31,16 @@ function ratioRoomOf(docId) {
  *   models: { User, Room, RoomMember }
  *   docs: { getSnapshot, applyUpdate } — 文書の読み込みと更新（snapshot-manager）
  *   saveSystemLog, saveUserActionLog — ログの保存
+ *   onActivity(docId, kind, key) — 投稿（kind: 'posts'）・入室（'logins'）・退室（'leave'）があったとき（自動保存の検知用。省略可）
  *
  * 戻り値は、REST API やスナップショットの自動検知から使う操作の一覧。
  */
-function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActionLog }) {
+function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActionLog, onActivity = () => {} }) {
   const { User, Room, RoomMember } = models;
   const ratios = new RatioTracker();
   const editLocks = new EditLockRegistry();
   const ratioStateLog = createRatioStateLogger(saveUserActionLog);
+  const isNewPost = createPostCounter();
 
   /**
    * 操作ログに付ける「操作した瞬間の本人の状態」。
@@ -143,6 +146,8 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     const { docId, roomId, userName } = socket;
     if (!docId || !userName) return;
     const now = new Date();
+    // 入室の数（同じ名前は検知の側で1人と数える）。管理者は数えない
+    if (!socket.isAdmin) onActivity(docId, 'logins', userName);
 
     const set = { roomId, lastSeenAt: now };
     if (socket.userAttribute) set.attribute = socket.userAttribute;
@@ -234,6 +239,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
         if (socket.device !== 'mobile') socket.join(ratioRoomOf(docId));
         socket.docId = docId;
         socket.roomId = room._id.toString();
+        socket.isAdmin = isAdmin;
         socket.emit('room-status', room.status);
         // 入室の処理中（docId が決まる前）に届いた比率を、ここで共有・記録する
         if (typeof socket.ratioBeforeJoin === 'number') {
@@ -326,6 +332,7 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
         ...action,
         actorState: actorStateOf(socket),
       });
+      if (isNewPost(socket.docId, socket.userName, action)) onActivity(socket.docId, 'posts', socket.userName);
     });
 
     on('ratioChange', (ratio) => {
@@ -400,6 +407,8 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
       // 1秒待ちの途中で切れた場合も、最後の比率を取りこぼさないよう保存する
       ratioStateLog.flushNow(socket);
       await saveSystemLog('info', 'disconnect', { socketId: socket.id, userName: socket.userName, reason }, socket.roomId, socket.docId);
+      // 出ていった時刻（すぐ戻ってきた人を、入室が多いの検知で数えないため）
+      if (socket.docId && socket.userName && !socket.isAdmin) onActivity(socket.docId, 'leave', socket.userName);
 
       // 接続切断後、猶予を経て丸の集計から除外する
       ratios.scheduleRemoval(socket.id, DISCONNECT_GRACE_PERIOD_MS, scheduleEmitRatios);
@@ -418,6 +427,25 @@ function registerSocketHandlers(io, { models, docs, saveSystemLog, saveUserActio
     getLiveDistribution: (docId) => ratios.distribution(docId),
     /** 仕切りの位置の記録があるルームの一覧 */
     listRatioDocIds: () => ratios.docIds(),
+    /** 今の接続数（タブの数）と、そのうちスマホ表示の数（一定間隔のスナップショット用） */
+    getPresence(docId) {
+      const ids = io.sockets.adapter.rooms.get(docId);
+      let connected = 0;
+      let mobile = 0;
+      for (const id of ids || []) {
+        connected++;
+        if (io.sockets.sockets.get(id)?.device === 'mobile') mobile++;
+      }
+      return { connected, mobile };
+    },
+    /** 接続中の人か、仕切りの位置の記録があるルームの一覧（一定間隔のスナップショット用） */
+    listActiveDocIds() {
+      const ids = new Set(ratios.docIds());
+      for (const s of io.sockets.sockets.values()) {
+        if (s.docId) ids.add(s.docId);
+      }
+      return [...ids];
+    },
     /** 接続中の人がいるか（使われていない文書をメモリから外す判定に使う） */
     isDocInUse: (docId) => (io.sockets.adapter.rooms.get(docId)?.size || 0) > 0,
   };
