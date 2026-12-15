@@ -5,7 +5,7 @@ import { aggregateEmojiReactions } from '../utils/reactionUtils';
 export type ExportOrder = 'doc' | 'time';
 export type ExportSelection = ExportOrder | 'both';
 export type TimeDirection = 'asc' | 'desc';
-export type ExportFormat = 'text' | 'markdown' | 'cosense' | 'html';
+export type ExportFormat = 'text' | 'markdown' | 'cosense' | 'cosense-json' | 'html';
 
 export interface ExportOptions {
   order: ExportOrder;
@@ -86,6 +86,11 @@ const reactionText = (node: StreamNodeWithIndex['node']): string => {
 
 const contentWithoutHeadingMark = (content: string): string => content.replace(/^\s*[#＃]\s*/, '');
 
+// 見出し判定: heading フィールドが無い古いブロックでも、本文が「#」「＃」で始まれば見出し扱いにする
+// （DocBlock / OutlineSidebar / ChatMessage と同じ判定）
+const isH1Node = (node: StreamNodeWithIndex['node']): boolean =>
+  node.heading === 'h1' || (node.heading == null && /^\s*[#＃]/.test(node.content));
+
 const orderedNodes = (nodes: StreamNodeWithIndex[], order: ExportOrder, direction: TimeDirection): StreamNodeWithIndex[] => {
   if (order === 'doc') return nodes;
   return nodes
@@ -123,7 +128,7 @@ const outputTitle = (roomTitle: string, outputAt: number): string =>
 const renderTextLine = (item: StreamNodeWithIndex, options: ExportOptions): string | string[] => {
   const { node } = item;
   if (!node.content.trim()) return [''];
-  const isHeading = options.order === 'doc' && node.heading === 'h1';
+  const isHeading = options.order === 'doc' && isH1Node(node);
   const body = isHeading ? contentWithoutHeadingMark(node.content) : node.content;
   const author = options.useRealName ? node.author.realName : node.author.displayName;
   const reaction = options.includeReactions ? reactionText(node) : '';
@@ -143,7 +148,7 @@ const renderMarkdown = (items: StreamNodeWithIndex[], title: string, options: Ex
       if (options.order === 'doc') lines.push('');
       return;
     }
-    const isHeading = options.order === 'doc' && item.node.heading === 'h1';
+    const isHeading = options.order === 'doc' && isH1Node(item.node);
     const body = isHeading ? contentWithoutHeadingMark(item.node.content) : item.node.content;
     const indent = options.order === 'doc' ? '  '.repeat(item.node.indent || 0) : '';
     const author = options.includeAuthor
@@ -168,9 +173,12 @@ const renderCosense = (items: StreamNodeWithIndex[], title: string, options: Exp
       if (options.order === 'doc') lines.push('');
       return;
     }
-    const isHeading = options.order === 'doc' && item.node.heading === 'h1';
-    const body = (isHeading ? contentWithoutHeadingMark(item.node.content) : item.node.content)
+    const isH1 = isH1Node(item.node);
+    const isHeading = options.order === 'doc' && isH1;
+    const escaped = (isHeading ? contentWithoutHeadingMark(item.node.content) : item.node.content)
       .replace(/\[/g, '［').replace(/\]/g, '］');
+    // 見出しブロックは [[...]]（太字）で囲む。チャット時系列順でも見出しの本文部分を太字にする
+    const body = isH1 && !isHeading ? `[[${escaped}]]` : escaped;
     const indent = options.order === 'doc' ? '  '.repeat(item.node.indent || 0) : '';
     const author = options.includeAuthor ? (options.useRealName ? item.node.author.realName : item.node.author.displayName) : '';
     const reaction = options.includeReactions ? reactionText(item.node) : '';
@@ -206,7 +214,7 @@ const renderHtml = (items: StreamNodeWithIndex[], title: string, options: Export
       }
       return;
     }
-    const isHeading = options.order === 'doc' && item.node.heading === 'h1';
+    const isHeading = options.order === 'doc' && isH1Node(item.node);
     const body = isHeading ? contentWithoutHeadingMark(item.node.content) : item.node.content;
     const author = options.includeAuthor ? (options.useRealName ? item.node.author.realName : item.node.author.displayName) : '';
     const reaction = options.includeReactions ? reactionText(item.node) : '';
@@ -257,6 +265,11 @@ export function createExport(
     : orderedNodes(nodes, options.order, options.direction);
   if (options.format === 'markdown') return renderMarkdown(items, title, options, roomUrl);
   if (options.format === 'cosense') return renderCosense(items, title, options, roomUrl);
+  if (options.format === 'cosense-json') {
+    const result = renderCosense(items, title, options, roomUrl);
+    const pageTitle = `${title} ${options.order === 'doc' ? 'ドキュメント順' : 'チャット時系列順'}`;
+    return { ...result, text: createCosenseJson([{ title: pageTitle, result }]) };
+  }
   if (options.format === 'html') return renderHtml(items, title, options, roomUrl);
   const lines = [titleLine(title, 'text')];
   if (roomUrl) lines.push(roomUrl);
@@ -271,7 +284,12 @@ export function createExport(
   return { text: lines.join('\n'), html: '', lines: Math.max(0, lines.length - 1) };
 }
 
-export const extensionFor = (format: ExportFormat): string => format === 'cosense' ? 'json' : format === 'markdown' ? 'md' : format;
+export const extensionFor = (format: ExportFormat): string => {
+  if (format === 'cosense-json') return 'json';
+  if (format === 'cosense' || format === 'text') return 'txt';
+  if (format === 'markdown') return 'md';
+  return format;
+};
 
 export function createCosenseJson(results: { title: string; result: ExportResult }[]): string {
   return JSON.stringify({

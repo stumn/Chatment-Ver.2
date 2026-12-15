@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { StreamNodeWithIndex } from '../types';
 import {
-  createCosenseJson,
   createExport,
   downloadExports,
   EXPORT_DEFAULTS,
@@ -122,14 +121,11 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({ nodes, roomTitle, ro
       const selectedSettings = settings[selectedOrder];
       const selectedOptions = { ...selectedSettings, format: settings.format, order: selectedOrder, direction: settings.direction, useRealName };
       const result = createExport(nodes, title, outputAt, selectedOptions, roomUrl);
-      const pageTitle = `${title}（${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(outputAt)}にエクスポート） ${orderLabel(selectedOrder)}`;
-      return { selectedOrder, result, pageTitle };
+      return { selectedOrder, result };
     });
-    const files = generated.map(({ selectedOrder, result, pageTitle }) => ({
+    const files = generated.map(({ selectedOrder, result }) => ({
       name: `${safeFileTitle(title)}_${stamp}_${selectedOrder}.${extensionFor(settings.format)}`,
-      content: settings.format === 'cosense'
-        ? createCosenseJson([{ title: pageTitle, result }])
-        : settings.format === 'html' ? result.html : result.text,
+      content: settings.format === 'html' ? result.html : result.text,
     }));
     downloadExports(files);
     onLog?.({ type: 'zip', order, format: settings.format, settings, lines: generated.reduce((sum, item) => sum + item.result.lines, 0) });
@@ -164,7 +160,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({ nodes, roomTitle, ro
         </fieldset>
         <fieldset className="export-modal__fieldset"><legend>形式</legend>
           <select className="export-modal__select" value={settings.format} onChange={e => updateCurrent('format', e.target.value as ExportFormat)}>
-            <option value="text">プレーンテキスト</option><option value="markdown">Markdown</option><option value="cosense">Cosense記法</option><option value="html">HTML</option>
+            <option value="text">プレーンテキスト</option><option value="markdown">Markdown</option><option value="cosense">Cosense記法（テキスト）</option><option value="cosense-json">Cosense記法（JSON・インポート用）</option><option value="html">HTML</option>
           </select>
         </fieldset>
         {(order === 'both' ? (['doc', 'time'] as ExportOrder[]) : [order as ExportOrder]).map(value => (
