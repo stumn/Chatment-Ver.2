@@ -3,6 +3,17 @@ import '../../styles/admin.css';
 import { createDoc, getAllNodes } from '../loro/schema';
 import { ExportDialog } from './ExportDialog';
 import type { StreamNodeWithIndex } from '../types';
+import { isPersonalMode, personalUrl } from '../utils/personalMode';
+
+/**
+ * 管理画面から各ページへのリンク。1人用モードでは同じタブで移り（アドレスは personalHref）、
+ * それ以外は今までどおり新しいタブで開く（アドレスは normalHref）。
+ */
+function pageLinkProps(normalHref: string, personalHref: string) {
+  return isPersonalMode()
+    ? { href: personalHref }
+    : { href: normalHref, target: '_blank', rel: 'noopener noreferrer' };
+}
 
 interface Room {
   _id: string;
@@ -187,10 +198,8 @@ export const AdminPanel: React.FC = () => {
           </button>
           <a
             className="btn-action"
-            href={`/?view=summary&admin=true#${room.docId}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="サマリーを新しいタブで開く（管理者として）"
+            {...pageLinkProps(`/?view=summary&admin=true#${room.docId}`, personalUrl(room.docId, { view: 'summary', admin: 'true' }))}
+            title={isPersonalMode() ? 'サマリーを開く（管理者として）' : 'サマリーを新しいタブで開く（管理者として）'}
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
@@ -339,7 +348,7 @@ export const AdminPanel: React.FC = () => {
                           statusBadge={
                             <>
                               <span className="status-badge status-badge--open">稼働中</span>
-                              <a href={`#${room.docId}`} className="room-link" target="_blank" rel="noopener noreferrer" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
+                              <a {...pageLinkProps(`#${room.docId}`, personalUrl(room.docId))} className="room-link" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
                                 入室
                                 <svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" style={{ marginLeft: '2px' }}>
                                   <path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/>
@@ -388,7 +397,7 @@ export const AdminPanel: React.FC = () => {
                           statusBadge={
                             <>
                               <span className="status-badge status-badge--closed">終了</span>
-                              <a href={`#${room.docId}?admin=true`} className="room-link" target="_blank" rel="noopener noreferrer" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
+                              <a {...pageLinkProps(`#${room.docId}?admin=true`, personalUrl(room.docId, { admin: 'true' }))} className="room-link" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
                                 プレビュー
                               </a>
                             </>
@@ -447,7 +456,7 @@ export const AdminPanel: React.FC = () => {
                               statusBadge={
                                 <>
                                   <span className="status-badge status-badge--hidden">非表示</span>
-                                  <a href={`#${room.docId}?admin=true`} className="room-link" target="_blank" rel="noopener noreferrer" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
+                                  <a {...pageLinkProps(`#${room.docId}?admin=true`, personalUrl(room.docId, { admin: 'true' }))} className="room-link" style={{ marginLeft: '8px', fontSize: 'var(--font-size-xs)' }}>
                                     プレビュー
                                   </a>
                                 </>

@@ -30,6 +30,8 @@ import type { RoomStatus } from './loro/sync-client';
 import type { UndoRedoTargetInfo } from './loro/undo-manager';
 import { LOCAL_KEYS, localStore } from './utils/storage';
 import { blockDomId, flashElement } from './utils/blockDom';
+import { isPersonalMode } from './utils/personalMode';
+import { PersonalNav } from './components/PersonalNav';
 
 /** 慎重モードを切り替えたときの案内を出しておく時間 */
 const CAUTIOUS_TOOLTIP_MS = 10000;
@@ -699,6 +701,7 @@ export const ChatWorkspace: React.FC<{ docId: string; isAdmin: boolean; roomTitl
                 </button>
               </>
             )}
+            {!isMobileLayout && isPersonalMode() && <PersonalNav currentDocId={docId} />}
             {!isMobileLayout && <ThemeCustomizationMenu />}
             <button
               className="toolbar-btn theme-toggle-btn"

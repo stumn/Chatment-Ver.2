@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import type { AuthorInfo } from '../types';
 import { makeUserId } from '../utils/authorMatch';
 import { clearLoginInfo } from '../loro/local-storage';
-import { SESSION_KEYS, sessionStore } from '../utils/storage';
+import { LOCAL_KEYS, SESSION_KEYS, localStore, sessionStore } from '../utils/storage';
+import { isPersonalMode } from '../utils/personalMode';
 
 const AGE_LABELS: Record<string, string> = {
   '10s': '10代', '20s': '20代', '30s': '30代', '40s': '40代', '50s': '50代', 'over60s': '60代以上',
@@ -44,10 +45,32 @@ function loadUserId(): string {
 }
 
 /**
+ * 1人用モード（アドレスに ?personal=1。start-chatment.ps1 が付ける）のとき、
+ * この端末に前回ログインした名前・属性・年代が残っていれば、ログイン画面を出さずにログインする。
+ * ログイン画面で入力したときと同じ値を sessionStorage に書くので、そのあとの動きは手でログインしたときと同じ。
+ */
+export function restorePersonalLogin(): void {
+  if (!isPersonalMode()) return;
+  if (sessionStore.getJSON<AuthorInfo>(SESSION_KEYS.authorInfo)) return; // このタブでログイン済み
+  const name = localStore.get(LOCAL_KEYS.userName);
+  const attribute = localStore.get(LOCAL_KEYS.userAttribute);
+  const age = localStore.get(LOCAL_KEYS.userAge);
+  if (!name || !attribute || !age) return; // 初めてのとき：ログイン画面を出す
+  const uid = makeUserId(name);
+  const options = generateHandleNameOptions(name, attribute, age, uid);
+  sessionStore.set(SESSION_KEYS.userId, uid);
+  sessionStore.set(SESSION_KEYS.realName, name);
+  sessionStore.setJSON(SESSION_KEYS.handleOptions, options);
+  sessionStore.setJSON(SESSION_KEYS.authorInfo, options[0]); // デフォルトは本名（ログイン画面と同じ）
+}
+
+/**
  * このタブのログイン状態（本名・投稿者として表示する名前・ハンドルネーム候補・userId）。
  * タブを閉じるまで sessionStorage に残し、再読み込みしてもログインしたままにする。
  */
 export function useAuthSession() {
+  // 1人用モードの自動ログインは、下で sessionStorage を読むより先に済ませる（最初の表示のときだけ）
+  useState(restorePersonalLogin);
   const [realName, setRealName] = useState<string | null>(() => sessionStore.get(SESSION_KEYS.realName) || null);
   const [currentAuthorInfo, setCurrentAuthorInfo] = useState<AuthorInfo | null>(loadAuthorInfo);
   const [handleNameOptions, setHandleNameOptions] = useState<AuthorInfo[]>(
