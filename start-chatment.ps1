@@ -1,9 +1,9 @@
 ﻿# Chatment を自分の PC で起動する（start-chatment.cmd から呼ばれる）
 #   1. 接続先がローカルの MongoDB かを確かめる（値は表示しない）
-#   2. すでに起動していれば、ブラウザを開くだけ
+#   2. すでに起動していれば、画面を開くだけ
 #   3. MongoDB が動いているかを確かめる
 #   4. server フォルダから node index.js を別ウィンドウで起動（server/.env を読ませるため）
-#   5. 準備ができたらブラウザを開く
+#   5. 準備ができたら画面を開く（Chrome があればアプリ用の窓、なければいつものブラウザ）
 
 $ErrorActionPreference = 'Stop'
 $root      = $PSScriptRoot
@@ -72,6 +72,63 @@ function Test-ChatmentHealth([int]$port) {
   } catch { return $false }
 }
 
+# Chrome の場所。見つからなければ $null
+function Find-Chrome {
+  foreach ($key in 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe',
+                   'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe') {
+    $path = (Get-ItemProperty -Path $key -ErrorAction SilentlyContinue).'(default)'
+    if ($path -and (Test-Path -LiteralPath $path)) { return $path }
+  }
+  foreach ($path in "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+                    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") {
+    if ($path -and (Test-Path -LiteralPath $path)) { return $path }
+  }
+  return $null
+}
+
+# localhost:<port> をアプリとしてインストールした Chrome のプロファイル（フォルダ名）。見つからなければ $null
+# 各プロファイルの Preferences（設定ファイル）の、次の記録を手がかりにする（読むだけで、書き換えない）
+#   - intent_picker_auto_display に "http://localhost:<port>,*" がある（インストール済みのアプリで開くかの案内を出した記録）
+#   - web_apps.daily_metrics に "http://localhost:<port>/..." がある（アプリとして使った記録）
+function Find-ChatmentProfile([int]$port) {
+  $userData = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+  if (-not (Test-Path -LiteralPath $userData)) { return $null }
+  $best = $null; $bestScore = 0
+  $dirs = Get-ChildItem -LiteralPath $userData -Directory |
+    Where-Object { $_.Name -eq 'Default' -or $_.Name -match '^Profile \d+$' }
+  foreach ($dir in $dirs) {
+    try {
+      $prefs = [IO.File]::ReadAllText((Join-Path $dir.FullName 'Preferences')) | ConvertFrom-Json
+    } catch { continue }
+    $score = 0
+    $intent = $prefs.profile.content_settings.exceptions.intent_picker_auto_display
+    if ($intent -and ($intent.PSObject.Properties.Name -contains "http://localhost:$port,*")) { $score += 2 }
+    $metrics = $prefs.web_apps.daily_metrics
+    if ($metrics -and @($metrics.PSObject.Properties.Name | Where-Object { $_ -like "http://localhost:$port/*" }).Count -gt 0) { $score += 1 }
+    if ($score -gt $bestScore) { $best = $dir.Name; $bestScore = $score }
+  }
+  return $best
+}
+
+# 画面を開く。Chrome があれば、アプリ用の専用の窓（--app=）で開く。なければ、いつものブラウザで開く
+function Open-Chatment([string]$url, [int]$port) {
+  $chrome = Find-Chrome
+  if (-not $chrome) {
+    Write-Host 'Chrome が見つからないので、いつものブラウザで開きます。'
+    Start-Process $url
+    return
+  }
+  $chromeArgs = "--app=`"$url`""
+  $profileDir = Find-ChatmentProfile $port
+  if ($profileDir) {
+    $chromeArgs = "--profile-directory=`"$profileDir`" $chromeArgs"
+  } else {
+    Write-Host 'アプリをインストールした Chrome のプロファイルが見つからないので、最後に使ったプロファイルで開きます。'
+  }
+  Start-Process -FilePath $chrome -ArgumentList $chromeArgs
+}
+
 Write-Host 'Chatment を起動しています...' -ForegroundColor Cyan
 
 # ─── 前提の確認 ─────────────────────────────────────
@@ -105,8 +162,8 @@ $url  = "http://localhost:$port/?personal=1#6b31dc68ec54d9b8115cc1d7"
 
 # ─── すでに起動していれば、ブラウザだけ開く ─────────────────
 if (Test-ChatmentHealth $port) {
-  Write-Host 'Chatment はすでに起動しています。ブラウザを開きます。' -ForegroundColor Green
-  Start-Process $url
+  Write-Host 'Chatment はすでに起動しています。画面を開きます。' -ForegroundColor Green
+  Open-Chatment $url $port
   Start-Sleep -Seconds 2
   exit 0
 }
@@ -136,8 +193,8 @@ Write-Host 'サーバーの準備を待っています...'
 $deadline = (Get-Date).AddSeconds(45)
 while ((Get-Date) -lt $deadline) {
   if (Test-ChatmentHealth $port) {
-    Write-Host "準備ができました。ブラウザで $url を開きます。" -ForegroundColor Green
-    Start-Process $url
+    Write-Host "準備ができました。$url を開きます。" -ForegroundColor Green
+    Open-Chatment $url $port
     Start-Sleep -Seconds 2
     exit 0
   }
