@@ -4,8 +4,12 @@ import { BarChart, type BarCategory } from './summary/BarChart';
 import { Heatmap } from './summary/Heatmap';
 import { ShareTrendChart } from './summary/ShareTrendChart';
 import { PersonTimeline } from './summary/PersonTimeline';
+import { ChartDownload } from './summary/ChartDownload';
+import { PeriodRangePicker } from './summary/PeriodRangePicker';
+import { ExcludeUsersPanel } from './summary/ExcludeUsersPanel';
 import { IntervalSnapshotPanel } from './summary/IntervalSnapshotPanel';
-import { GROUP_COLORS, GROUP_COLOR_BY_KEY, GROUP_NAMES, type SnapshotItem, type TimelineData } from './summary/common';
+import { GROUP_COLORS, GROUP_COLOR_BY_KEY, GROUP_NAMES, shortDate, type SnapshotItem, type TimelineData } from './summary/common';
+import { barFigure, heatmapFigure, personFigure, trendFigure } from '../export/figure/figure';
 import { setDocumentTitle } from '../utils/documentTitle';
 import { LOCAL_KEYS, localStore } from '../utils/storage';
 
@@ -81,6 +85,8 @@ interface SummaryData {
   fineBands?: SummaryFineBand[];
   notes: {
     totalPeople: number;
+    /** 選んで除いた人のうち、期間中にいた人の数 */
+    excludedPeople: number;
     unknownPeople: number;
     mobilePeople: number;
     notMovedPeople: number;
@@ -89,22 +95,25 @@ interface SummaryData {
     includesDeletedPosts: boolean;
   };
   generatedAt: string;
+  /** 期間中の参加者の名前（管理者だけ。集計から除く人を選ぶため） */
+  participants?: string[];
 }
 
-
-/** 'YYYY-MM-DD' → '11/29' */
-const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+/** 期間の形：1日（YYYY-MM-DD）か、範囲（YYYY-MM-DD..YYYY-MM-DD） */
+const PERIOD_PATTERN = /^\d{4}-\d{2}-\d{2}(\.\.\d{4}-\d{2}-\d{2})?$/;
 
 /** 今日の日付（日本時間）を 'YYYY-MM-DD' で。サーバーの日付の区切り（日本時間）とそろえる */
 const todayInJst = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ docId, isAdmin }) => {
-  // URL の ?day=YYYY-MM-DD で、最初に開く期間を指定できる（日付つきのリンクを共有するため）
+  // URL の ?day=YYYY-MM-DD（範囲は YYYY-MM-DD..YYYY-MM-DD）で、最初に開く期間を指定できる（日付つきのリンクを共有するため）
   const [period, setPeriod] = useState<string>(() => {
     const d = new URLSearchParams(window.location.search).get('day');
-    return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : 'all';
+    return d && PERIOD_PATTERN.test(d) ? d : 'all';
   });
+  // 集計から除く人（管理者だけ。この画面を開いている間だけ覚えておく）
+  const [excludeUsers, setExcludeUsers] = useState<string[]>([]);
   const [data, setData] = useState<SummaryData | null>(null);
   const [days, setDays] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -124,18 +133,26 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     } catch { /* 読めなくてもライトで表示する */ }
   }, []);
 
+  // 期間や除く人を続けて変えたとき、前の結果が後から届いても上書きしないようにする
+  const loadSeqRef = useRef(0);
   const load = useCallback(async (p: string) => {
+    const seq = ++loadSeqRef.current;
+    const isDay = p !== 'all' && !p.includes('..');
     setLoading(true);
     try {
       const params = new URLSearchParams({ day: p });
       if (isAdmin) params.set('admin', 'true');
       const base = `/api/rooms/${encodeURIComponent(docId)}/summary`;
+      // 除く人の名前は、URL（アクセスログ）に残らないよう本文で送る
+      const init: RequestInit | undefined = excludeUsers.length > 0
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ excludeUsers }) }
+        : undefined;
       // 集計・時間の流れ（日を選んだときだけ）・スナップショット・一定間隔のスナップショット（日を選んだときだけ）を、同時に取りに行く
       const [res, tlRes, snapRes, intervalRes] = await Promise.all([
-        fetch(`${base}?${params}`),
-        p === 'all' ? Promise.resolve(null) : fetch(`${base}/timeline?${params}`),
+        fetch(`${base}?${params}`, init),
+        isDay ? fetch(`${base}/timeline?${params}`, init) : Promise.resolve(null),
         fetch(`${base}/snapshots?${params}`),
-        p === 'all' ? Promise.resolve(null) : fetch(`${base}/snapshots?${params}&source=interval`),
+        isDay ? fetch(`${base}/snapshots?${params}&source=interval`) : Promise.resolve(null),
       ]);
       if (!res.ok) {
         const body = await res.json().catch(() => null);
@@ -143,21 +160,26 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
         throw new Error(body?.error || 'サマリーの取得に失敗しました。');
       }
       const json = (await res.json()) as SummaryData;
+      const nextTimeline = tlRes && tlRes.ok ? ((await tlRes.json()) as TimelineData) : null;
+      const nextSnapshots = snapRes.ok ? ((await snapRes.json()).snapshots as SnapshotItem[]) : [];
+      const nextInterval = intervalRes && intervalRes.ok
+        ? ((await intervalRes.json()) as { snapshots: SnapshotItem[]; intervalMs: number })
+        : null;
+      if (seq !== loadSeqRef.current) return;
       setData(json);
       setDays(json.days);
-      setTimeline(tlRes && tlRes.ok ? ((await tlRes.json()) as TimelineData) : null);
-      setSnapshots(snapRes.ok ? ((await snapRes.json()).snapshots as SnapshotItem[]) : []);
-      setIntervalSnapshots(intervalRes && intervalRes.ok
-        ? ((await intervalRes.json()) as { snapshots: SnapshotItem[]; intervalMs: number })
-        : null);
+      setTimeline(nextTimeline);
+      setSnapshots(nextSnapshots);
+      setIntervalSnapshots(nextInterval);
       setError(null);
     } catch (e: any) {
+      if (seq !== loadSeqRef.current) return;
       setError(e.message || 'エラーが発生しました。');
       setData(null);
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [docId, isAdmin]);
+  }, [docId, isAdmin, excludeUsers]);
 
   useEffect(() => { void load(period); }, [load, period]);
 
@@ -213,6 +235,13 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     { chat: 0, doc: 0 }
   );
   const n = data?.notes;
+  const isSingleDay = period !== 'all' && !period.includes('..');
+  const postSeries = (posts: { chat: number; doc: number }[]) => [
+    { name: 'チャットから書いた投稿', tone: 'chat' as const, values: posts.map((c) => c.chat) },
+    { name: 'ドキュメントから書いた投稿', tone: 'doc' as const, values: posts.map((c) => c.doc) },
+  ];
+  const groupIndexes = (data?.groups ?? []).map((_, i) => i);
+  const fineGroups = fineBands.map((b) => b.group);
 
   return (
     <div className="summary-page">
@@ -221,7 +250,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
           <div>
             <p className="summary-eyebrow">ルームのサマリー</p>
             <h1 className="summary-title">{data?.title || 'タイトルなし'}</h1>
-            <p className="summary-lead">集計した人数と件数だけを表示しています。個人名は表示しません。</p>
+            <p className="summary-lead">{isAdmin
+              ? '集計した人数と件数を表示しています。「集計から除く人」と「個人の推移」には、ログイン名が表示されます（管理者のみ）。'
+              : '集計した人数と件数だけを表示しています。個人名は表示しません。'}</p>
           </div>
           <button className="summary-refresh" onClick={() => void load(period)} disabled={loading}>
             {loading ? '読み込み中…' : '最新にする'}
@@ -239,6 +270,12 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
             </button>
           ))}
         </div>
+        {isAdmin && data && (
+          <div className="summary-admin-filters">
+            {days.length >= 2 && <PeriodRangePicker key={`${days[0]}-${days[days.length - 1]}`} days={days} period={period} onChange={setPeriod} />}
+            <ExcludeUsersPanel participants={data.participants ?? []} excluded={excludeUsers} onApply={setExcludeUsers} />
+          </div>
+        )}
 
         {data && n && (
           <div className={`summary-sections ${loading ? 'is-loading' : ''}`}>
@@ -255,6 +292,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 ariaLabel="参加者の画面の比率ごとの人数"
                 showTable={isAdmin}
               />
+              {isAdmin && (
+                <ChartDownload name="参加者の画面の比率" period={period} build={(p, m) => barFigure({ categories, series: [{ name: '人数', tone: 'group', values: groupPeople.map((c) => c.people) }], categoryGroups: groupIndexes, unit: '人' }, p, m)} />
+              )}
               <ul className="summary-notes">
                 <li>期間中にいちばん長くいたグループに入れています（同じ長さのときは半々に近いほう）。</li>
                 <li>
@@ -268,7 +308,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 </li>
                 <li>比率が分からない人：{n.unknownPeople}人（5グループには含めていません）</li>
                 <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
-                <li>期間中の参加者：合計{n.totalPeople}人</li>
+                <li>期間中の参加者：合計{n.totalPeople}人{n.excludedPeople > 0 && `（ほかに、選んで除いた人 ${n.excludedPeople}人）`}</li>
               </ul>
 
               {isAdmin && fineBands.length > 0 && (
@@ -286,6 +326,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                     showTable
                     tableHeading="チャットの割合"
                   />
+                  <ChartDownload name="10%ごとの人数" period={period} build={(p, m) => barFigure({ categories: fineCategories, series: [{ name: '人数', tone: 'group', values: finePeople.map((c) => c.people) }], categoryGroups: fineGroups, unit: '人', groupLegend: true }, p, m)} />
                   <ul className="summary-notes">
                     <li>上のグラフで入ったグループの中で、いちばん長くいた10%の帯に入れています。境目ちょうどは半々から遠いほうの帯です（ちょうど50%は「50〜60%」）。</li>
                     <li>
@@ -317,6 +358,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                 ariaLabel="グループごとの、チャットから書いた投稿とドキュメントから書いた投稿の件数"
                 showTable={isAdmin}
               />
+              {isAdmin && (
+                <ChartDownload name="グループごとの投稿の出どころ" period={period} build={(p, m) => barFigure({ categories, series: postSeries(groupPosts), categoryGroups: groupIndexes, unit: '件' }, p, m)} />
+              )}
               <ul className="summary-notes">
                 <li>削除された投稿を含みます。</li>
                 <li>
@@ -342,6 +386,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                     showTable
                     tableHeading="チャットの割合"
                   />
+                  <ChartDownload name="10%ごとの投稿の出どころ" period={period} build={(p, m) => barFigure({ categories: fineCategories, series: postSeries(finePosts), categoryGroups: fineGroups, unit: '件' }, p, m)} />
                   <ul className="summary-notes">
                     <li>
                       {exclude.finePosts ? 'グラフから除いた、' : 'そのうち、'}仕切りを一度も動かさなかった人の投稿：
@@ -362,10 +407,10 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
             </section>
 
             {/* 時間の流れ（日を選んだときだけ） */}
-            {period === 'all' ? (
+            {!isSingleDay ? (
               <section className="summary-card">
                 <h2>時間の流れ</h2>
-                <p className="summary-empty">上の日付を選ぶと、仕切り位置のヒートマップと、5グループの割合の推移を表示します。</p>
+                <p className="summary-empty">上の日付を1日だけ選ぶと、仕切り位置のヒートマップと、5グループの割合の推移を表示します。</p>
               </section>
             ) : timeline && timeline.range ? (
               <>
@@ -375,6 +420,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                     横が時刻、縦が仕切りの位置（20の帯）。色が濃いほど、その位置に多くの人がいました（{Math.round(timeline.binMs / 60000)}分ごとの平均人数）
                   </p>
                   <Heatmap data={timeline} />
+                  {isAdmin && (
+                    <ChartDownload name="仕切り位置のヒートマップ" period={period} build={(p, m) => heatmapFigure(timeline, p, m)} />
+                  )}
                   <ul className="summary-notes">
                     <li>上ほどチャットの画面が広く、下ほどドキュメントの画面が広い状態です。</li>
                     <li>スマホの人と、比率が分からない時間は含めていません。</li>
@@ -385,6 +433,9 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                   <h2>5グループの割合の推移</h2>
                   <p className="summary-card__sub">{Math.round(timeline.binMs / 60000)}分ごとに、比率が分かる参加者の中で各グループが占めた割合</p>
                   <ShareTrendChart data={timeline} />
+                  {isAdmin && (
+                    <ChartDownload name="5グループの割合の推移" period={period} build={(p, m) => trendFigure(timeline, [], p, m)} />
+                  )}
                   <ul className="summary-notes">
                     <li>グループの分け方は「参加者の画面の比率」と同じです（その時間にいた位置で分けています）。</li>
                     <li>棒にマウスを乗せると、その時間の平均人数と、スマホ・比率不明の人数も見られます。</li>
@@ -397,8 +448,12 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                     <p className="summary-card__sub">1人1行。時間ごとに、どのグループの画面配分だったかを色で表しています</p>
                     <p className="summary-warning">ログイン名が表示されます。このページのURL（admin=true 付き）は、参加者に共有しないでください。</p>
                     <PersonTimeline data={timeline} />
+                    {timeline.people.length > 0 && (
+                      <ChartDownload name="個人の推移" period={period} build={(p, m) => personFigure(timeline, timeline.people ?? [], p, m)} />
+                    )}
                     <ul className="summary-notes">
-                      <li>斜線＝スマホ、薄い灰色＝比率が分からない時間です。</li>
+                      <li>斜線＝スマホ、薄い灰色＝比率が分からない時間です。ダウンロードした図では、白抜きの枠＝スマホ、細い線＝比率が分からない時間です。</li>
+                      <li>ダウンロードした図にも、ログイン名が入ります。</li>
                     </ul>
                   </section>
                 )}
@@ -416,14 +471,17 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               <p className="summary-card__sub">
                 サーバーが保存した「その瞬間の仕切りの分布」です（参加者の画面に出ている丸と同じもの）。▼は自動で記録した時刻です（仕切りの分布が大きく変わった・投稿が多い・入室が多い）
               </p>
+              {excludeUsers.length > 0 && (
+                <p className="summary-warning">スナップショットは名前を付けずに保存しているため、「集計から除く人」は反映されません（全員の分布のままです）。</p>
+              )}
               <IntervalSnapshotPanel
-                snapshots={period === 'all' ? [] : intervalSnapshots?.snapshots ?? []}
+                snapshots={isSingleDay ? intervalSnapshots?.snapshots ?? [] : []}
                 events={snapshots}
                 intervalMs={intervalSnapshots?.intervalMs ?? 60000}
                 isAdmin={isAdmin}
                 day={period}
-                emptyChartText={period === 'all'
-                  ? '上の日付を選ぶと、一定間隔で保存した分布の推移を表示します。'
+                emptyChartText={!isSingleDay
+                  ? '上の日付を1日だけ選ぶと、一定間隔で保存した分布の推移を表示します。'
                   : 'この日の一定間隔のスナップショットはありません。'}
               />
               <ul className="summary-notes">

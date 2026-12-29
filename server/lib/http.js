@@ -5,9 +5,6 @@
 // 500エラーのときにブラウザへ返す文言。内部のエラー内容はサーバーのログにだけ残す
 const INTERNAL_ERROR_MESSAGE = 'サーバーでエラーが発生しました。';
 
-/** 日本時間の1日を表す 'YYYY-MM-DD' */
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
 /** 想定参加者数が記録されていない（古い）ルームで使う値 */
 const DEFAULT_EXPECTED_PARTICIPANTS = 50;
 
@@ -45,7 +42,6 @@ function readDayParam(req, fallback) {
 
 module.exports = {
   INTERNAL_ERROR_MESSAGE,
-  DAY_PATTERN,
   DEFAULT_EXPECTED_PARTICIPANTS,
   asyncHandler,
   isAdminRequest,

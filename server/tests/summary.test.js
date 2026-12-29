@@ -301,3 +301,57 @@ test('computeSummary：仕切りを一度も動かさなかった人を、グル
   assert.deepEqual(r.fineBands.map((b) => b.people), [1, 0, 1, 0, 1, 0, 0, 0, 0, 0]);
   assert.deepEqual(r.fineBands.map((b) => b.notMovedPeople), [0, 0, 1, 0, 1, 0, 0, 0, 0, 0]);
 });
+
+// ─── 日付の範囲と、参加者を除いた集計 ───
+const { parsePeriod } = require('../summary');
+const DAY = 24 * 60; // 分
+
+test('parsePeriod：全期間・1日・範囲（両端の日を含む）。形や順番がおかしければ null', () => {
+  assert.deepEqual(parsePeriod('all'), { from: -Infinity, to: Infinity });
+  assert.deepEqual(parsePeriod('2026-11-29'), jstDayRange('2026-11-29'));
+  const r = parsePeriod('2026-12-09..2026-12-11');
+  assert.equal(new Date(r.from).toISOString(), '2026-12-08T15:00:00.000Z');
+  assert.equal(r.to - r.from, 3 * DAY * MIN);
+  assert.deepEqual(parsePeriod('2026-11-29..2026-11-29'), jstDayRange('2026-11-29'));
+  for (const bad of ['', '2026-1-1', '2026-02-30', '2026-12-11..2026-12-09', '2026-12-09..', 'a..b', '2026-12-09..2026-12-10..2026-12-11']) {
+    assert.equal(parsePeriod(bad), null, bad);
+  }
+});
+
+test('computeSummary：日付の範囲は、範囲の中だけを通して1回ずつ数える', () => {
+  const actionLogs = [
+    state('a', 0, 0), state('a', DAY, 0), // 1・2日目
+    state('b', DAY, 1), // 2日目
+    state('c', 2 * DAY, 0.5), // 3日目
+    { type: 'chat', author: 'a', timestamp: at(1), targetId: 'chat-1' },
+    { type: 'chat', author: 'a', timestamp: at(DAY + 1), targetId: 'chat-2' },
+    { type: 'chat', author: 'c', timestamp: at(2 * DAY + 1), targetId: 'chat-3' },
+  ];
+  const systemLogs = [disconnect('a', 30), disconnect('a', DAY + 30), disconnect('b', DAY + 30), disconnect('c', 2 * DAY + 30)];
+  const r = computeSummary({ actionLogs, systemLogs, period: '2026-11-29..2026-11-30', now: T0 + 9 * DAY * MIN });
+  assert.deepEqual(r.groups.map((g) => g.people), [1, 0, 0, 0, 1]); // 2日ともいた a は1人
+  assert.equal(r.groups[0].chatPosts, 2);
+  assert.deepEqual(r.days, ['2026-11-29', '2026-11-30', '2026-12-01']); // 日の一覧は範囲で減らない
+});
+
+test('除いた人は人数・投稿・時間の流れに入らず、その人の行を別の人の投稿にもしない', () => {
+  const actionLogs = [
+    state('teacher', 0, 0), state('student', 0, 1),
+    { type: 'chat', author: 'teacher', timestamp: at(1), targetId: 'chat-1' },
+    { type: 'doc-add', author: 'teacher', timestamp: at(2), targetId: 'blk-1', contentPreview: '本文' },
+    { type: 'doc-edit', author: 'student', timestamp: at(3), targetId: 'blk-1', before: { text: '本文' }, after: { text: '本文を直した' } },
+  ];
+  const systemLogs = [disconnect('teacher', 10), disconnect('student', 10)];
+  const input = { actionLogs, systemLogs, period: '2026-11-29', now: T0 + DAY * MIN, excludeUsers: ['teacher', 'いない人'] };
+  const r = computeSummary({ ...input, includeParticipants: true });
+  assert.deepEqual(r.groups.map((g) => g.people), [0, 0, 0, 0, 1]);
+  assert.equal(r.groups.reduce((n, g) => n + g.chatPosts + g.docPosts, 0), 0);
+  assert.equal(r.notes.totalPeople, 1);
+  assert.equal(r.notes.excludedPeople, 1);
+  assert.deepEqual(r.participants, ['student', 'teacher']); // 選び直せるよう、除いた人も残す
+  assert.equal(computeSummary(input).participants, undefined);
+
+  const tl = computeTimeline({ ...input, includePeople: true });
+  assert.deepEqual(tl.bins[0].groups, [0, 0, 0, 0, 1]);
+  assert.deepEqual(tl.people.map((p) => p.name), ['student']);
+});

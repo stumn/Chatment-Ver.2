@@ -118,6 +118,38 @@ test('サマリー：非公開は403、管理者は見られる、日付の形�
   assert.deepEqual(snaps, { snapshots: [] });
 });
 
+test('サマリー：日付の範囲と、除く人の指定（管理者だけ）。名前は参加者には返さない', async () => {
+  const room = await createRoom();
+  const base = `/api/rooms/${room.docId}/summary`;
+  await api(`${base}-visibility`, { method: 'POST', body: { summaryPublic: true } });
+  const chat = (author, day, n) => srv.models.UserActionLog.create({
+    docId: room.docId, type: 'chat', author, targetId: `chat-${n}`, timestamp: new Date(`${day}T03:00:00Z`),
+  });
+  await chat('sample-a', '2026-12-09', 1);
+  await chat('sample-b', '2026-12-11', 2);
+  await chat('sample-a', '2026-12-12', 3);
+
+  const day = 'day=2026-12-09..2026-12-11';
+  const admin = await (await api(`${base}?admin=true&${day}`)).json();
+  assert.equal(admin.notes.unknownPosts.chat, 2);
+  assert.deepEqual(admin.participants, ['sample-a', 'sample-b']);
+
+  const body = { excludeUsers: ['sample-a'] };
+  const excluded = await (await api(`${base}?admin=true&${day}`, { method: 'POST', body })).json();
+  assert.equal(excluded.notes.unknownPosts.chat, 1);
+  assert.equal(excluded.notes.excludedPeople, 1);
+
+  // 参加者が除く人を送っても無視する（1人分の値を引き算で割り出せないように）
+  const pub = await (await api(`${base}?${day}`, { method: 'POST', body })).json();
+  assert.equal(pub.notes.unknownPosts.chat, 2);
+  assert.ok(!JSON.stringify(pub).includes('sample-'));
+
+  assert.equal((await api(`${base}?admin=true&day=2026-12-11..2026-12-09`)).status, 400);
+  assert.equal((await api(`${base}/timeline?admin=true&${day}`)).status, 400); // 時間の流れは1日だけ
+  assert.equal((await api(`${base}/timeline?admin=true&day=2026-12-09`, { method: 'POST', body })).status, 200);
+  assert.equal((await api(`${base}/snapshots?admin=true&${day}`)).status, 200);
+});
+
 test('サマリーの手動保存：管理者だけ。仕切りを使う人がいなければ409、いれば保存', async () => {
   const room = await createRoom();
   const path = `/api/rooms/${room.docId}/summary/snapshots`;
