@@ -87,6 +87,8 @@ interface SummaryData {
     totalPeople: number;
     /** 選んで除いた人のうち、期間中にいた人の数 */
     excludedPeople: number;
+    /** スマホ版を使ったために除いた人の数 */
+    excludedMobilePeople: number;
     unknownPeople: number;
     mobilePeople: number;
     notMovedPeople: number;
@@ -114,6 +116,8 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
   });
   // 集計から除く人（管理者だけ。この画面を開いている間だけ覚えておく）
   const [excludeUsers, setExcludeUsers] = useState<string[]>([]);
+  // 期間中に一度でもスマホ版を使った人を除くか（管理者だけ）
+  const [excludeMobile, setExcludeMobile] = useState(false);
   const [data, setData] = useState<SummaryData | null>(null);
   const [days, setDays] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -144,8 +148,8 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
       if (isAdmin) params.set('admin', 'true');
       const base = `/api/rooms/${encodeURIComponent(docId)}/summary`;
       // 除く人の名前は、URL（アクセスログ）に残らないよう本文で送る
-      const init: RequestInit | undefined = excludeUsers.length > 0
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ excludeUsers }) }
+      const init: RequestInit | undefined = excludeUsers.length > 0 || excludeMobile
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ excludeUsers, excludeMobile }) }
         : undefined;
       // 集計・時間の流れ（日を選んだときだけ）・スナップショット・一定間隔のスナップショット（日を選んだときだけ）を、同時に取りに行く
       const [res, tlRes, snapRes, intervalRes] = await Promise.all([
@@ -179,7 +183,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
     } finally {
       if (seq === loadSeqRef.current) setLoading(false);
     }
-  }, [docId, isAdmin, excludeUsers]);
+  }, [docId, isAdmin, excludeUsers, excludeMobile]);
 
   useEffect(() => { void load(period); }, [load, period]);
 
@@ -273,6 +277,11 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
         {isAdmin && data && (
           <div className="summary-admin-filters">
             {days.length >= 2 && <PeriodRangePicker key={`${days[0]}-${days[days.length - 1]}`} days={days} period={period} onChange={setPeriod} />}
+            <label className="summary-toggle summary-toggle--mobile">
+              <input type="checkbox" checked={excludeMobile} onChange={(e) => setExcludeMobile(e.target.checked)} />
+              スマホ版を一度でも使った人を除く
+              {excludeMobile && n && <strong>（{n.excludedMobilePeople}人を除いて集計中）</strong>}
+            </label>
             <ExcludeUsersPanel participants={data.participants ?? []} excluded={excludeUsers} onApply={setExcludeUsers} />
           </div>
         )}
@@ -307,8 +316,8 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                   。ジャンプで自動的に動いただけの人も含みます。
                 </li>
                 <li>比率が分からない人：{n.unknownPeople}人（5グループには含めていません）</li>
-                <li>スマホ：{n.mobilePeople}人（5グループには含めていません）</li>
-                <li>期間中の参加者：合計{n.totalPeople}人{n.excludedPeople > 0 && `（ほかに、選んで除いた人 ${n.excludedPeople}人）`}</li>
+                {!excludeMobile && <li>スマホ：{n.mobilePeople}人（スマホ版のほうを長く使った人。5グループには含めていません）</li>}
+                <li>期間中の参加者：合計{n.totalPeople}人{n.excludedPeople > 0 && `（ほかに、選んで除いた人 ${n.excludedPeople}人）`}{n.excludedMobilePeople > 0 && `（ほかに、スマホ版を使ったため除いた人 ${n.excludedMobilePeople}人）`}</li>
               </ul>
 
               {isAdmin && fineBands.length > 0 && (
@@ -367,7 +376,7 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
                   {exclude.groupPosts ? 'グラフから除いた、' : 'そのうち、'}仕切りを一度も動かさなかった人の投稿：チャット{notMovedPostTotal.chat}件、ドキュメント{notMovedPostTotal.doc}件
                 </li>
                 <li>比率が分からない人の投稿：チャット{n.unknownPosts.chat}件、ドキュメント{n.unknownPosts.doc}件（グラフには含めていません）</li>
-                <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>
+                {!excludeMobile && <li>スマホの人の投稿：チャット{n.mobilePosts.chat}件、ドキュメント{n.mobilePosts.doc}件（グラフには含めていません）</li>}
               </ul>
 
               {isAdmin && fineBands.length > 0 && (
@@ -471,8 +480,8 @@ export const SummaryPage: React.FC<{ docId: string; isAdmin: boolean }> = ({ doc
               <p className="summary-card__sub">
                 サーバーが保存した「その瞬間の仕切りの分布」です（参加者の画面に出ている丸と同じもの）。▼は自動で記録した時刻です（仕切りの分布が大きく変わった・投稿が多い・入室が多い）
               </p>
-              {excludeUsers.length > 0 && (
-                <p className="summary-warning">スナップショットは名前を付けずに保存しているため、「集計から除く人」は反映されません（全員の分布のままです）。</p>
+              {(excludeUsers.length > 0 || excludeMobile) && (
+                <p className="summary-warning">スナップショットは名前を付けずに保存しているため、上で選んだ「除く」設定は反映されません（スマホの画面を開いている人は、もともと分布に含めていません）。</p>
               )}
               <IntervalSnapshotPanel
                 snapshots={isSingleDay ? intervalSnapshots?.snapshots ?? [] : []}

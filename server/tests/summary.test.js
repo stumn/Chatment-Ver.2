@@ -355,3 +355,29 @@ test('除いた人は人数・投稿・時間の流れに入らず、その人�
   assert.deepEqual(tl.bins[0].groups, [0, 0, 0, 0, 1]);
   assert.deepEqual(tl.people.map((p) => p.name), ['student']);
 });
+
+test('excludeMobile：期間中に一度でもスマホ版を使った人を、比率・投稿・時間の流れから除く', () => {
+  const actionLogs = [
+    state('pc', 0, 0), state('pc', DAY, 0, 'mobile', 'chat'), // 1日目はPCだけ、2日目はスマホ
+    state('both', 0, 1), state('both', 25, 0, 'mobile', 'chat'), // PCのほうが長いが、スマホも使った
+    state('phone', 0, 0, 'mobile', 'chat'),
+    { type: 'chat', author: 'both', timestamp: at(1), targetId: 'chat-1' },
+    { type: 'chat', author: 'pc', timestamp: at(2), targetId: 'chat-2' },
+  ];
+  const systemLogs = ['pc', 'both', 'phone'].map((n) => disconnect(n, 30)).concat(disconnect('pc', DAY + 5));
+  const input = { actionLogs, systemLogs, period: '2026-11-29', now: T0 + 3 * DAY * MIN };
+  assert.deepEqual(computeSummary(input).groups.map((g) => g.people), [1, 0, 0, 0, 1]); // これまでどおり both も数える
+
+  const r = computeSummary({ ...input, excludeMobile: true });
+  assert.deepEqual(r.groups.map((g) => g.people), [1, 0, 0, 0, 0]); // 別の日にスマホを使った pc は残る
+  assert.equal(r.groups.reduce((n, g) => n + g.chatPosts, 0), 1);
+  assert.deepEqual([r.notes.totalPeople, r.notes.mobilePeople, r.notes.excludedMobilePeople], [1, 0, 2]);
+
+  // 名前で除いた人とは二重に数えない。範囲を広げると pc もスマホを使った人になる
+  assert.equal(computeSummary({ ...input, excludeMobile: true, excludeUsers: ['both'] }).notes.excludedMobilePeople, 1);
+  assert.equal(computeSummary({ ...input, excludeMobile: true, period: 'all' }).notes.totalPeople, 0);
+
+  const tl = computeTimeline({ ...input, excludeMobile: true, includePeople: true });
+  assert.deepEqual(tl.people.map((p) => p.name), ['pc']);
+  assert.ok(tl.bins.every((b) => b.mobile === 0 && b.groups[4] === 0));
+});

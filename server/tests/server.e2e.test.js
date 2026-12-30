@@ -139,9 +139,18 @@ test('サマリー：日付の範囲と、除く人の指定（管理者だけ�
   assert.equal(excluded.notes.unknownPosts.chat, 1);
   assert.equal(excluded.notes.excludedPeople, 1);
 
+  // スマホ版を使った人を除く指定も、管理者だけ
+  await srv.models.UserActionLog.create({
+    docId: room.docId, type: 'ratio-state', author: 'sample-b', after: { ratio: 0, device: 'mobile' }, timestamp: new Date('2026-12-11T02:00:00Z'),
+  });
+  const mobileOf = async (query) => (await (await api(`${base}?${query}${day}`, { method: 'POST', body: { excludeMobile: true } })).json()).notes;
+  assert.equal((await mobileOf('admin=true&')).excludedMobilePeople, 1);
+  assert.equal((await mobileOf('')).excludedMobilePeople, 0);
+
   // 参加者が除く人を送っても無視する（1人分の値を引き算で割り出せないように）
   const pub = await (await api(`${base}?${day}`, { method: 'POST', body })).json();
-  assert.equal(pub.notes.unknownPosts.chat, 2);
+  assert.equal(pub.notes.unknownPosts.chat, 1); // sample-b は、上で足した記録によりスマホの人として数える
+  assert.equal(pub.notes.excludedPeople, 0);
   assert.ok(!JSON.stringify(pub).includes('sample-'));
 
   assert.equal((await api(`${base}?admin=true&day=2026-12-11..2026-12-09`)).status, 400);

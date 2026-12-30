@@ -279,6 +279,11 @@ function pickFineBand(fineMs, groupIndex, avgDocRatio) {
   return Math.min(inGroup[inGroup.length - 1], Math.max(inGroup[0], avgBand));
 }
 
+/** 期間 [from, to) の中で、一度でもスマホ版を使ったか（PC版と両方使った人も true） */
+function usedMobile(segments, from, to) {
+  return segments.some((s) => s.device === 'mobile' && Math.min(s.end, to) > Math.max(s.start, from));
+}
+
 // ─── 自分で仕切りを動かしたか ─────────────────────────────
 
 /** 自分で仕切りを動かしたときに残るログ（ドラッグ・ダブルクリック・丸のクリック） */
@@ -369,9 +374,10 @@ function listDays(actionLogs) {
  * @param {string} input.period     'all'、'YYYY-MM-DD'、'YYYY-MM-DD..YYYY-MM-DD'（日本時間）
  * @param {number} [input.now]      集計した時刻（テスト用）
  * @param {string[]} [input.excludeUsers]      集計から除く人の名前（管理者用）
+ * @param {boolean} [input.excludeMobile]      期間中に一度でもスマホ版を使った人を除くか（管理者用）
  * @param {boolean} [input.includeParticipants] 期間中の参加者の名前を返すか（除く人を選ぶため。管理者のときだけ true）
  */
-function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now(), excludeUsers = [], includeParticipants = false }) {
+function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now(), excludeUsers = [], excludeMobile = false, includeParticipants = false }) {
   const days = listDays(actionLogs);
   const range = parsePeriod(period);
   if (!range) throw new Error('invalid period');
@@ -398,6 +404,14 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   const excluded = new Set(excludeUsers);
   let excludedPeople = 0;
   for (const name of excluded) if (people.delete(name)) excludedPeople++;
+  let excludedMobilePeople = 0;
+  if (excludeMobile) {
+    for (const [name, segs] of timelines) {
+      if (!usedMobile(segs, from, to)) continue;
+      excluded.add(name);
+      if (people.delete(name)) excludedMobilePeople++;
+    }
+  }
   posts = posts.filter((p) => !excluded.has(p.author));
 
   const movers = collectMovers(actionLogs, from, to);
@@ -412,6 +426,7 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   const notes = {
     totalPeople: people.size,
     excludedPeople, // 管理者が選んで除いた人のうち、期間中にいた人（totalPeople には含めない）
+    excludedMobilePeople, // スマホ版を使ったために除いた人（上の人とは重ならない。totalPeople には含めない）
     unknownPeople: 0,
     mobilePeople: 0,
     notMovedPeople: 0, // 5グループの人のうち、期間中に自分で仕切りを一度も動かさなかった人
@@ -472,11 +487,14 @@ const round2 = (v) => Math.round(v * 100) / 100;
  *   平均人数 = その区切りの中にいた時間の合計 ÷ 区切りの長さ
  * - people：includePeople のときだけ。1人ずつの区間（名前つき。管理者用）
  */
-function computeTimeline({ actionLogs, systemLogs, period, now = Date.now(), includePeople = false, excludeUsers = [] }) {
+function computeTimeline({ actionLogs, systemLogs, period, now = Date.now(), includePeople = false, excludeUsers = [], excludeMobile = false }) {
   if (!isDateKey(period)) throw new Error('period must be YYYY-MM-DD');
   const day = jstDayRange(period);
   const timelines = buildTimelines(actionLogs, systemLogs, { until: Math.min(now, day.to) });
   for (const name of excludeUsers) timelines.delete(name);
+  if (excludeMobile) {
+    for (const [name, segs] of timelines) if (usedMobile(segs, day.from, day.to)) timelines.delete(name);
+  }
 
   // この日に人がいた範囲（最初に来た時刻〜最後に帰った時刻）
   let from = Infinity;
@@ -577,16 +595,16 @@ async function fetchRoomLogs({ UserActionLog, SystemLog }, docId) {
   return { actionLogs, systemLogs };
 }
 
-/** DBからログを読み、サマリーを返す（excludeUsers と includeParticipants は管理者のときだけ渡す） */
-async function getRoomSummary(models, docId, period = 'all', { excludeUsers = [], includeParticipants = false } = {}) {
+/** DBからログを読み、サマリーを返す（excludeUsers・excludeMobile・includeParticipants は管理者のときだけ渡す） */
+async function getRoomSummary(models, docId, period = 'all', { excludeUsers = [], excludeMobile = false, includeParticipants = false } = {}) {
   const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
-  return computeSummary({ actionLogs, systemLogs, period, excludeUsers, includeParticipants });
+  return computeSummary({ actionLogs, systemLogs, period, excludeUsers, excludeMobile, includeParticipants });
 }
 
-/** DBからログを読み、1日の時間の流れを返す（includePeople と excludeUsers は管理者のときだけ渡す） */
-async function getRoomTimeline(models, docId, period, { includePeople = false, excludeUsers = [] } = {}) {
+/** DBからログを読み、1日の時間の流れを返す（includePeople・excludeUsers・excludeMobile は管理者のときだけ渡す） */
+async function getRoomTimeline(models, docId, period, { includePeople = false, excludeUsers = [], excludeMobile = false } = {}) {
   const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
-  return computeTimeline({ actionLogs, systemLogs, period, includePeople, excludeUsers });
+  return computeTimeline({ actionLogs, systemLogs, period, includePeople, excludeUsers, excludeMobile });
 }
 
 module.exports = {

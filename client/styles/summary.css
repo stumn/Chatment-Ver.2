@@ -445,3 +445,5 @@
 .chart-download button { cursor: pointer; }
 .summary-exclude__actions button:disabled,
 .chart-download button:disabled { opacity: 0.5; cursor: default; }
+
+.summary-toggle--mobile { margin: 0; align-self: flex-start; }

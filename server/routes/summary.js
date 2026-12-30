@@ -13,6 +13,9 @@ function readExcludeUsers(req) {
   return list.filter((n) => typeof n === 'string' && n !== '');
 }
 
+/** スマホ版を使った人を除くか（POST の body.excludeMobile）。管理者でなければ使わない */
+const readExcludeMobile = (req) => isAdminRequest(req) && req.body?.excludeMobile === true;
+
 /**
  * サマリー画面の API（集計・時間の流れ・スナップショット）。
  *
@@ -44,6 +47,7 @@ function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = (
   // ?day=all（全期間）、?day=YYYY-MM-DD（日本時間の1日）、?day=YYYY-MM-DD..YYYY-MM-DD（両端の日を含む範囲）
   // ?admin=true のときは公開設定やルームの状態にかかわらず見られ、期間中の参加者の名前も返す（除く人を選ぶため）
   // POST で body.excludeUsers に名前の配列を渡すと、その人たちを除いて集計する（管理者だけ）。
+  // body.excludeMobile が true なら、期間中に一度でもスマホ版を使った人を除く（管理者だけ）。
   // 名前をURLに入れるとアクセスログに残るため、body で受け取る
   const sendSummary = asyncHandler('summary', async (req, res) => {
     const room = await findRoomForSummary(req, res);
@@ -52,6 +56,7 @@ function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = (
     if (!parsePeriod(day)) return res.status(400).json({ error: INVALID_DAY_MESSAGE });
     const summary = await getRoomSummary({ UserActionLog, SystemLog }, room.docId, day, {
       excludeUsers: readExcludeUsers(req),
+      excludeMobile: readExcludeMobile(req),
       includeParticipants: isAdminRequest(req),
     });
     res.json({ title: room.title || '', status: room.status, summaryPublic: !!room.summaryPublic, ...summary });
@@ -60,7 +65,7 @@ function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = (
   router.post('/rooms/:roomId/summary', sendSummary);
 
   // 1日の時間の流れ（ヒートマップ・割合の推移）。?day=YYYY-MM-DD が必要
-  // ?admin=true のときだけ、個人の推移（ログイン名つき）も返す。POST の body.excludeUsers はサマリーと同じ
+  // ?admin=true のときだけ、個人の推移（ログイン名つき）も返す。POST の body はサマリーと同じ
   const sendTimeline = asyncHandler('summary timeline', async (req, res) => {
     const room = await findRoomForSummary(req, res);
     if (!room) return;
@@ -71,6 +76,7 @@ function createSummaryRouter({ models, getLiveDistribution, onManualSnapshot = (
     const timeline = await getRoomTimeline({ UserActionLog, SystemLog }, room.docId, day, {
       includePeople: isAdminRequest(req),
       excludeUsers: readExcludeUsers(req),
+      excludeMobile: readExcludeMobile(req),
     });
     res.json(timeline);
   });
