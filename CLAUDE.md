@@ -41,6 +41,7 @@
 - client/src/loro/：schema.ts（ブロックの形と操作）、sync-client.ts（通信）、local-storage.ts
 - client/src/components/：ChatPanel、DocPanel、SplitView（仕切り）、SummaryPage、AdminPanel
 - client/src/components/Telomere.tsx：仕切りのそばに、自分と他の参加者の仕切りの位置を丸で表示（20帯ごとに人数をまとめる）
+- client/src/export/figure/：サマリーのグラフを PNG・PowerPoint（横15cm、BIZ UDPゴシック 10pt、カラー／モノクロ）で書き出す
 - client/src/export/exporter.ts：テキスト・JSON・Cosense 記法での書き出し
 
 ## 守る決まり

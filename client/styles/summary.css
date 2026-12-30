@@ -385,3 +385,65 @@
   user-select: none;
 }
 .summary-toggle input { margin: 0; cursor: pointer; }
+
+/* 管理者用のしぼり込み（日付の範囲・集計から除く人） */
+.summary-admin-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 上の期間ボタンとひとまとまりに見えるよう、間を詰める */
+  margin-top: calc(-1 * var(--space-md));
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.summary-admin-filters strong { color: var(--text-primary); }
+.summary-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.summary-exclude > summary { cursor: pointer; }
+.summary-exclude p { margin: 8px 0; }
+.summary-exclude ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 12px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+.summary-exclude label { display: flex; align-items: center; gap: 6px; color: var(--text-primary); cursor: pointer; overflow-wrap: anywhere; }
+.summary-exclude__actions { display: flex; gap: 8px; }
+
+/* グラフのダウンロード */
+.chart-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: var(--space-md);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.chart-download__set { display: inline-flex; align-items: center; gap: 6px; }
+
+.summary-range select,
+.summary-range button,
+.summary-exclude input[type="search"],
+.summary-exclude__actions button,
+.chart-download button {
+  padding: 4px 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+}
+.summary-range button,
+.summary-exclude__actions button,
+.chart-download button { cursor: pointer; }
+.summary-exclude__actions button:disabled,
+.chart-download button:disabled { opacity: 0.5; cursor: default; }
+
+.summary-toggle--mobile { margin: 0; align-self: flex-start; }

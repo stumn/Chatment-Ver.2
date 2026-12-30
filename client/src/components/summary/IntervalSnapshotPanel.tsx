@@ -1,7 +1,10 @@
 import React, { useMemo } from 'react';
-import { ShareTrendChart, type ChartMarker } from './ShareTrendChart';
+import { ShareTrendChart } from './ShareTrendChart';
+import { ChartDownload } from './ChartDownload';
 import { SnapshotEventList } from './SnapshotPanel';
 import { GROUP_NAMES, NUM_BANDS, TRIGGER_LABELS, hhmm, markKindOf, type SnapshotItem, type SnapshotTrigger, type TimelineBin, type TimelineData } from './common';
+import { trendFigure } from '../../export/figure/figure';
+import { saveBlob } from '../../utils/saveBlob';
 
 /**
  * 一定間隔のスナップショット（既定は1分ごと）
@@ -79,19 +82,14 @@ function downloadCsv(snapshots: SnapshotItem[], day: string) {
   // 1行目に列の説明（グループの名前）を付けず、列名だけにする（分析ツールで読みやすいように）
   const csv = [header, ...rows].map((r) => r.join(',')).join('\n');
   const blob = new Blob([csv + '\n'], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `interval-snapshots-${day}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  saveBlob(blob, `interval-snapshots-${day}.csv`);
 }
 
 export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, intervalMs, isAdmin, day, emptyChartText = 'この日の一定間隔のスナップショットはありません。' }) => {
   const timeline = useMemo(() => toTimeline(snapshots, intervalMs), [snapshots, intervalMs]);
 
   // グラフの時間の範囲に入る記録だけに印を付ける（範囲の外は端に寄ってしまい、時刻を誤解させるため）
-  const markers: ChartMarker[] = useMemo(() => {
+  const markers = useMemo(() => {
     if (!timeline?.range) return [];
     const { from, to } = timeline.range;
     return events
@@ -158,6 +156,13 @@ export const IntervalSnapshotPanel: React.FC<Props> = ({ snapshots, events, inte
       </div>
       {legend}
       <ShareTrendChart data={timeline} variant="snapshot" markers={markers} />
+      {isAdmin && (
+        <ChartDownload
+          name="一定間隔のスナップショット"
+          period={day}
+          build={(p, m) => trendFigure(timeline, markers.map(({ at, kind }) => ({ at, kind })), p, m)}
+        />
+      )}
       {eventList(false)}
     </div>
   );

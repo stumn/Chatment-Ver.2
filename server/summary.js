@@ -4,6 +4,7 @@
  * 方針
  * - 読むだけ。ログの形式やDBの中身は変えない。
  * - 名前（ログイン名）は集計の中だけで使い、返す値には入れない（人数と件数だけを返す）。
+ *   例外は管理者向けの「個人の推移」と「除く人を選ぶための参加者一覧」だけ。
  * - DBに触れない「純粋な関数」と、DBから読む関数を分けている。
  *   純粋な関数はテストしやすく、次回以降のヒートマップや推移でも使い回せる。
  *
@@ -81,6 +82,29 @@ function jstDateKey(ms) {
 function jstDayRange(dateKey) {
   const from = Date.parse(`${dateKey}T00:00:00Z`) - JST_OFFSET_MS;
   return { from, to: from + DAY_MS };
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+/** 実在する日付か（'2026-02-30' などは false） */
+function isDateKey(s) {
+  if (!DATE_KEY.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00Z`);
+  return !isNaN(t) && new Date(t).toISOString().slice(0, 10) === s;
+}
+
+/**
+ * 期間の文字列 → { from, to }（ミリ秒、to は含まない）。形が違うときは null
+ * - 'all'：全期間
+ * - 'YYYY-MM-DD'：日本時間の1日
+ * - 'YYYY-MM-DD..YYYY-MM-DD'：日本時間の、最初の日の0時から最後の日の終わりまで（両端の日を含む）
+ */
+function parsePeriod(period) {
+  if (period === 'all') return { from: -Infinity, to: Infinity };
+  const parts = String(period).split('..');
+  if (parts.length > 2 || !parts.every(isDateKey)) return null;
+  const from = jstDayRange(parts[0]).from;
+  const { to } = jstDayRange(parts[parts.length - 1]);
+  return from < to ? { from, to } : null;
 }
 
 // ─── 1人ずつの時間の流れを組み立てる ─────────────────────
@@ -255,6 +279,11 @@ function pickFineBand(fineMs, groupIndex, avgDocRatio) {
   return Math.min(inGroup[inGroup.length - 1], Math.max(inGroup[0], avgBand));
 }
 
+/** 期間 [from, to) の中で、一度でもスマホ版を使ったか（PC版と両方使った人も true） */
+function usedMobile(segments, from, to) {
+  return segments.some((s) => s.device === 'mobile' && Math.min(s.end, to) > Math.max(s.start, from));
+}
+
 // ─── 自分で仕切りを動かしたか ─────────────────────────────
 
 /** 自分で仕切りを動かしたときに残るログ（ドラッグ・ダブルクリック・丸のクリック） */
@@ -342,17 +371,20 @@ function listDays(actionLogs) {
  * @param {object} input
  * @param {Array} input.actionLogs  UserActionLog（RATIO_LOG_TYPES と POST_LOG_TYPES）
  * @param {Array} input.systemLogs  SystemLog（join-doc・disconnect・server-start）
- * @param {string} input.period     'all' または 'YYYY-MM-DD'（日本時間）
+ * @param {string} input.period     'all'、'YYYY-MM-DD'、'YYYY-MM-DD..YYYY-MM-DD'（日本時間）
  * @param {number} [input.now]      集計した時刻（テスト用）
+ * @param {string[]} [input.excludeUsers]      集計から除く人の名前（管理者用）
+ * @param {boolean} [input.excludeMobile]      期間中に一度でもスマホ版を使った人を除くか（管理者用）
+ * @param {boolean} [input.includeParticipants] 期間中の参加者の名前を返すか（除く人を選ぶため。管理者のときだけ true）
  */
-function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now() }) {
+function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now(), excludeUsers = [], excludeMobile = false, includeParticipants = false }) {
   const days = listDays(actionLogs);
-  let from = -Infinity;
-  let to = Infinity;
-  if (period !== 'all') ({ from, to } = jstDayRange(period));
+  const range = parsePeriod(period);
+  if (!range) throw new Error('invalid period');
+  const { from, to } = range;
 
   const timelines = buildTimelines(actionLogs, systemLogs, { until: Math.min(now, to) });
-  const posts = extractPosts(actionLogs).filter((p) => p.t >= from && p.t < to);
+  let posts = extractPosts(actionLogs).filter((p) => p.t >= from && p.t < to);
 
   // 期間中にいた人（区間が重なる人、または投稿した人）を分類する
   const people = new Map();
@@ -363,6 +395,24 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   for (const p of posts) {
     if (!people.has(p.author)) people.set(p.author, { kind: 'unknown' });
   }
+
+  // 除く人を選ぶための一覧（除いた人も選び直せるよう、除く前に作る）
+  const participants = includeParticipants ? [...people.keys()].sort((a, b) => a.localeCompare(b, 'ja')) : undefined;
+
+  // 選ばれた人を、人数からも投稿からも除く。
+  // ログの段階で除くと、その人が書いた行を後で編集した別の人の投稿として数えてしまうので、数えたあとで除く
+  const excluded = new Set(excludeUsers);
+  let excludedPeople = 0;
+  for (const name of excluded) if (people.delete(name)) excludedPeople++;
+  let excludedMobilePeople = 0;
+  if (excludeMobile) {
+    for (const [name, segs] of timelines) {
+      if (!usedMobile(segs, from, to)) continue;
+      excluded.add(name);
+      if (people.delete(name)) excludedMobilePeople++;
+    }
+  }
+  posts = posts.filter((p) => !excluded.has(p.author));
 
   const movers = collectMovers(actionLogs, from, to);
   // グループ（5つ）と10%ごとの帯（10本）で、同じ形の数を持つ。
@@ -375,6 +425,8 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
   const fineBands = Array.from({ length: FINE_BANDS }, (_, b) => ({ group: groupIndexOfFineBand(b), ...emptyCounts() }));
   const notes = {
     totalPeople: people.size,
+    excludedPeople, // 管理者が選んで除いた人のうち、期間中にいた人（totalPeople には含めない）
+    excludedMobilePeople, // スマホ版を使ったために除いた人（上の人とは重ならない。totalPeople には含めない）
     unknownPeople: 0,
     mobilePeople: 0,
     notMovedPeople: 0, // 5グループの人のうち、期間中に自分で仕切りを一度も動かさなかった人
@@ -406,7 +458,7 @@ function computeSummary({ actionLogs, systemLogs, period = 'all', now = Date.now
     else notes.unknownPosts[p.source]++;
   }
 
-  return { period, days, groups, fineBands, notes, generatedAt: new Date(now).toISOString() };
+  return { period, days, groups, fineBands, notes, participants, generatedAt: new Date(now).toISOString() };
 }
 
 // ─── 時間の流れ（ヒートマップ・割合の推移・個人の推移） ───
@@ -435,10 +487,14 @@ const round2 = (v) => Math.round(v * 100) / 100;
  *   平均人数 = その区切りの中にいた時間の合計 ÷ 区切りの長さ
  * - people：includePeople のときだけ。1人ずつの区間（名前つき。管理者用）
  */
-function computeTimeline({ actionLogs, systemLogs, period, now = Date.now(), includePeople = false }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(period)) throw new Error('period must be YYYY-MM-DD');
+function computeTimeline({ actionLogs, systemLogs, period, now = Date.now(), includePeople = false, excludeUsers = [], excludeMobile = false }) {
+  if (!isDateKey(period)) throw new Error('period must be YYYY-MM-DD');
   const day = jstDayRange(period);
   const timelines = buildTimelines(actionLogs, systemLogs, { until: Math.min(now, day.to) });
+  for (const name of excludeUsers) timelines.delete(name);
+  if (excludeMobile) {
+    for (const [name, segs] of timelines) if (usedMobile(segs, day.from, day.to)) timelines.delete(name);
+  }
 
   // この日に人がいた範囲（最初に来た時刻〜最後に帰った時刻）
   let from = Infinity;
@@ -539,16 +595,16 @@ async function fetchRoomLogs({ UserActionLog, SystemLog }, docId) {
   return { actionLogs, systemLogs };
 }
 
-/** DBからログを読み、サマリーを返す */
-async function getRoomSummary(models, docId, period = 'all') {
+/** DBからログを読み、サマリーを返す（excludeUsers・excludeMobile・includeParticipants は管理者のときだけ渡す） */
+async function getRoomSummary(models, docId, period = 'all', { excludeUsers = [], excludeMobile = false, includeParticipants = false } = {}) {
   const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
-  return computeSummary({ actionLogs, systemLogs, period });
+  return computeSummary({ actionLogs, systemLogs, period, excludeUsers, excludeMobile, includeParticipants });
 }
 
-/** DBからログを読み、1日の時間の流れを返す（includePeople は管理者のときだけ true にする） */
-async function getRoomTimeline(models, docId, period, { includePeople = false } = {}) {
+/** DBからログを読み、1日の時間の流れを返す（includePeople・excludeUsers・excludeMobile は管理者のときだけ渡す） */
+async function getRoomTimeline(models, docId, period, { includePeople = false, excludeUsers = [], excludeMobile = false } = {}) {
   const { actionLogs, systemLogs } = await fetchRoomLogs(models, docId);
-  return computeTimeline({ actionLogs, systemLogs, period, includePeople });
+  return computeTimeline({ actionLogs, systemLogs, period, includePeople, excludeUsers, excludeMobile });
 }
 
 module.exports = {
@@ -564,6 +620,8 @@ module.exports = {
   getRoomTimeline,
   jstDateKey,
   jstDayRange,
+  isDateKey,
+  parsePeriod,
   buildTimelines,
   classifyPerson,
   isOwnMove,

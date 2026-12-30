@@ -14,6 +14,9 @@ export const GROUP_COLOR_BY_KEY: Record<string, string> = Object.fromEntries(GRO
 
 export const NUM_BANDS = 20; // サーバー（summary.js）の NUM_BANDS と同じにする
 
+/** 'YYYY-MM-DD' → '11/29' */
+export const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+
 /** 時刻（ミリ秒）→ 日本時間の「10:05」 */
 export function hhmm(ms: number): string {
   return new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Tokyo' });
@@ -58,6 +61,18 @@ export function timeTickIndexes(count: number, cellW: number, minGapPx = 52): nu
   const idx: number[] = [];
   for (let i = 0; i < count; i += every) idx.push(i);
   return idx;
+}
+
+/** 縦軸の目盛り（1・2・5 の倍数で、5本前後になるように） */
+export function niceTicks(max: number): number[] {
+  if (max <= 0) return [0, 1];
+  const rough = max / 5;
+  const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= rough) ?? pow * 10);
+  const top = Math.ceil(max / step) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(Math.round(v));
+  return ticks;
 }
 
 // ─── サーバーから受け取るデータの形 ───

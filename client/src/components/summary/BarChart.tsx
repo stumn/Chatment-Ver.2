@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useContainerWidth } from './common';
+import { niceTicks, useContainerWidth } from './common';
 
 /**
  * ライブラリを使わない、SVGの縦棒グラフ。
@@ -40,21 +40,9 @@ interface BarChartProps {
 }
 
 const MARGIN = { top: 24, right: 8, bottom: 48, left: 40 };
-const BAR_MAX_WIDTH = 56;
+const BAR_SHARE = 0.7; // 棒（組）の幅が1項目の幅に占める割合。どのグラフでも、項目どうしの間隔が棒の幅に対して同じになる
 const BAR_GAP = 2; // 隣り合う棒のすき間
 const RADIUS = 4; // 棒の上の角の丸み
-
-/** 縦軸の目盛り（1・2・5 の倍数で、5本前後になるように） */
-function niceTicks(max: number): number[] {
-  if (max <= 0) return [0, 1];
-  const rough = max / 5;
-  const pow = Math.pow(10, Math.floor(Math.log10(rough)));
-  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= rough) ?? pow * 10);
-  const top = Math.ceil(max / step) * step;
-  const ticks: number[] = [];
-  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(Math.round(v));
-  return ticks;
-}
 
 /** 上の角だけ丸い棒（下は軸に接する） */
 function barPath(x: number, y: number, w: number, h: number): string {
@@ -70,7 +58,7 @@ export const BarChart: React.FC<BarChartProps> = ({ categories, series, category
 
   const plotW = Math.max(100, width - MARGIN.left - MARGIN.right);
   const bandW = plotW / categories.length;
-  const groupW = Math.min(bandW * 0.7, BAR_MAX_WIDTH * series.length + BAR_GAP * (series.length - 1));
+  const groupW = bandW * BAR_SHARE;
   const barW = (groupW - BAR_GAP * (series.length - 1)) / series.length;
   const multi = series.length > 1;
 
